@@ -213,23 +213,12 @@ class RecordsControlsTest(DocumentTestBase):
                                             retention_until=timezone.localdate() - datetime.timedelta(days=1))
 
     DUE = "{ documentsDueForDisposal{ id } }"
-    APPROVE = "mutation($id:ID!){ approveDocumentDisposal(id:$id) }"
 
-    def test_disposal_list_and_approval(self):
+    def test_disposal_list(self):
+        # Submission and approval (MC6) are covered in test_records_maker_checker.
         r = self.gql(self.sec, self.DUE)
         self.assertEqual([d["id"] for d in r["data"]["documentsDueForDisposal"]], [str(self.doc.id)])
         self.assertEqual(self.gql(self.director, self.DUE)["data"]["documentsDueForDisposal"], [])
-        self.assertIn("errors", self.gql(self.director, self.APPROVE, {"id": str(self.doc.id)}))
-        self.assertIn("errors", self.gql(self.sec, self.APPROVE, {"id": str(self.keep.id)}))  # not past retention
-        self.assertIn("errors", self.gql(self.sec, self.APPROVE, {"id": str(self.held.id)}))  # legal hold
-        r = self.gql(self.sec, self.APPROVE, {"id": str(self.doc.id)})
-        self.assertNotIn("errors", r, r)
-        self.doc.refresh_from_db()
-        self.assertIsNotNone(self.doc.disposal_approved_at)
-        self.assertEqual(self.doc.disposal_approved_by, self.sec)
-        self.assertIsNotNone(self.doc.deleted_at)  # soft delete only
-        self.assertTrue(Document.objects.filter(pk=self.doc.pk).exists())
-        self.assertTrue(AuditLog.objects.filter(action="DOCUMENT_DISPOSAL_APPROVED").exists())
 
     def test_annotation_create_delete_audited(self):
         r = self.gql(self.director, 'mutation($v:ID!){ addAnnotation(versionId:$v, note:"Query on reserves", page:2){ id } }',
@@ -252,8 +241,8 @@ class RecordsControlsTest(DocumentTestBase):
         q = "mutation($id:ID!,$on:Boolean!){ setLegalHold(id:$id, on:$on){ legalHold } }"
         self.assertIn("errors", self.gql(self.cosec_unseated, q, {"id": str(self.doc.id), "on": True}))
         self.assertNotIn("errors", self.gql(self.sec, q, {"id": str(self.doc.id), "on": True}))
-        self.assertNotIn("errors", self.gql(self.sec, q, {"id": str(self.doc.id), "on": False}))
-        self.assertEqual(AuditLog.objects.filter(action__in=["LEGAL_HOLD_ON", "LEGAL_HOLD_OFF"]).count(), 2)
+        self.assertIn("errors", self.gql(self.sec, q, {"id": str(self.doc.id), "on": False}))  # MC7: needs Group Legal
+        self.assertEqual(AuditLog.objects.filter(action="LEGAL_HOLD_ON").count(), 1)
 
     def test_download_only_for_board_managers_when_view_only(self):
         self.assertFalse(self.doc.allow_download)

@@ -1,18 +1,20 @@
 from datetime import date
 
 import strawberry
-from django.utils import timezone
 from strawberry.types import Info
 
+from apps.approvals import services as approvals
+from apps.approvals.types import ApprovalRequestType, to_type
 from apps.audit.services import log_event
 from apps.core.errors import ValidationFailed
 from apps.core.permissions import IsAdmin, IsAuthenticated, get_user
 from apps.core.models import ListOption
 from apps.core.types import check_choice, check_list_option
 
+from . import approval_actions
 from .access import assert_board_access, visible_boards
 from .models import Board, BoardMembership, Entity
-from .types import BoardInput, BoardMembershipType, BoardType, EntityInput, EntityType
+from .types import BoardInput, BoardType, EntityInput, EntityType
 
 
 @strawberry.type
@@ -56,35 +58,64 @@ class Mutation:
         log_event("BOARD_CREATED", actor=actor, obj=board)
         return board
 
-    @strawberry.mutation(permission_classes=[IsAdmin])
+    # ---- Seats: maker-checker MC3 (M02-R6). Each mutation submits a request and returns it;
+    # the seat changes only when a chair of the board or the Group Company Secretary approves.
+    @strawberry.mutation(permission_classes=[IsAuthenticated],
+                         description="Submit an appointment for approval (MC3). Returns the pending request.")
     def appoint_member(
         self,
         info: Info,
         board_id: strawberry.ID,
         user_id: strawberry.ID,
+        reason: str,
         position: str = "MEMBER",
         is_voting: bool = True,
         start_date: date | None = None,
+        end_date: date | None = None,
         appointment_reference: str = "",
-    ) -> BoardMembershipType:
+    ) -> ApprovalRequestType:
         actor = get_user(info)
         check_choice(position, BoardMembership.Position, "position")
-        m = BoardMembership.objects.create(
-            board_id=board_id, user_id=user_id, position=position, is_voting=is_voting,
-            start_date=start_date or timezone.localdate(), appointment_reference=appointment_reference,
-            created_by=actor,
-        )
-        log_event("MEMBER_APPOINTED", actor=actor, obj=m, metadata={"position": position})
-        return m
+        board = Board.objects.filter(pk=board_id).first()
+        if board is None:
+            raise ValidationFailed("Board not found.")
+        req = approvals.submit(actor, approval_actions.APPOINT, board, {
+            "user_id": str(user_id), "position": position, "is_voting": is_voting,
+            "start_date": start_date, "end_date": end_date, "appointment_reference": appointment_reference,
+        }, reason)
+        return to_type(req)
 
-    @strawberry.mutation(permission_classes=[IsAdmin])
-    def end_membership(self, info: Info, membership_id: strawberry.ID, end_date: date | None = None) -> BoardMembershipType:
+    @strawberry.mutation(permission_classes=[IsAuthenticated],
+                         description="Submit a change of position or voting right for approval (MC3).")
+    def change_membership(
+        self,
+        info: Info,
+        membership_id: strawberry.ID,
+        reason: str,
+        position: str | None = None,
+        is_voting: bool | None = None,
+        effective_date: date | None = None,
+    ) -> ApprovalRequestType:
         actor = get_user(info)
-        m = BoardMembership.objects.get(pk=membership_id)
-        end = end_date or timezone.localdate()
-        if end < m.start_date:
-            raise ValidationFailed("End date cannot be before start date.")
-        m.end_date = end
-        m.save(update_fields=["end_date"])
-        log_event("MEMBER_RETIRED", actor=actor, obj=m)
-        return m
+        if position is not None:
+            check_choice(position, BoardMembership.Position, "position")
+        m = _membership(membership_id)
+        req = approvals.submit(actor, approval_actions.CHANGE, m, {
+            "position": position, "is_voting": is_voting, "effective_date": effective_date}, reason)
+        return to_type(req)
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated],
+                         description="Submit a retirement (end of term) for approval (MC3).")
+    def end_membership(self, info: Info, membership_id: strawberry.ID, reason: str,
+                       end_date: date | None = None) -> ApprovalRequestType:
+        actor = get_user(info)
+        m = _membership(membership_id)
+        req = approvals.submit(actor, approval_actions.RETIRE, m, {"end_date": end_date}, reason)
+        return to_type(req)
+
+
+def _membership(membership_id) -> BoardMembership:
+    m = BoardMembership.objects.select_related("board", "user").filter(pk=membership_id).first()
+    if m is None:
+        raise ValidationFailed("Seat not found.")
+    return m

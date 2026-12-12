@@ -15,6 +15,9 @@ from apps.core.permissions import IsAdmin, IsAuthenticated, Role, get_user
 from apps.core.types import check_choice
 from apps.entities.types import EntityType
 
+from apps.risk.schema import approval_status, resolution_by_reference
+from apps.risk.services import can_set_board_approval, propose_board_approval, reject_board_approval, set_board_approval
+
 from . import services
 
 from .models import (
@@ -39,6 +42,7 @@ class RegulatoryObligationType:
     due_date: auto
     status: auto
     submitted_on: auto
+    submitted_at: auto
     evidence_note: auto
     evidence_confirmed_at: auto
     penalty_note: auto
@@ -86,6 +90,33 @@ class PolicyType:
     requires_attestation: auto
     entity: EntityType
     owner: UserType | None
+    approval_proposed_at: auto
+    board_approved_at: auto
+    approval_rejected_at: auto
+    approval_rejection_reason: auto
+    approval_proposed_by: UserType | None
+    board_approved_by: UserType | None
+    approval_rejected_by: UserType | None
+
+    @strawberry_django.field
+    def approving_resolution_reference(self, root: Policy) -> str | None:
+        return root.approving_resolution.reference if root.approving_resolution_id else None
+
+    @strawberry_django.field(description="MC14: NONE, AWAITING_APPROVAL, RETURNED or APPROVED")
+    def board_approval_status(self, root: Policy) -> str:
+        return approval_status(root)
+
+    @strawberry_django.field
+    def can_propose_approval(self, root: Policy, info: Info) -> bool:
+        return services.can_propose_policy_approval(info.context.request.user, root)
+
+    @strawberry_django.field
+    def can_approve(self, root: Policy, info: Info) -> bool:
+        return can_set_board_approval(info.context.request.user, root)
+
+    @strawberry_django.field
+    def can_reject_approval(self, root: Policy, info: Info) -> bool:
+        return can_set_board_approval(info.context.request.user, root)
 
     @strawberry_django.field
     def attested_by_me(self, root: Policy, info: Info) -> bool:
@@ -135,8 +166,7 @@ class GiftRegisterEntryType:
 
     @strawberry_django.field
     def can_decide(self, root: GiftRegisterEntry, info: Info) -> bool:
-        user = info.context.request.user
-        return user.role == Role.COMPANY_SECRETARY and root.user_id != user.id and root.accepted is None
+        return services.can_decide_gift(info.context.request.user, root)
 
 
 @strawberry_django.type(TrainingRecord)
@@ -148,7 +178,29 @@ class TrainingRecordType:
     hours: auto
     completed_on: auto
     verified: auto
+    submitted_at: auto
+    verified_at: auto
+    rejected_at: auto
+    rejection_reason: auto
     user: UserType
+    verified_by: UserType | None
+    rejected_by: UserType | None
+
+    @strawberry_django.field(description="MC12: PENDING, REJECTED (returned to the director) or VERIFIED")
+    def verification_status(self, root: TrainingRecord) -> str:
+        return root.verification_status
+
+    @strawberry_django.field
+    def can_edit(self, root: TrainingRecord, info: Info) -> bool:
+        return root.user_id == info.context.request.user.id
+
+    @strawberry_django.field
+    def can_verify(self, root: TrainingRecord, info: Info) -> bool:
+        return services.can_check_training(info.context.request.user, root)
+
+    @strawberry_django.field
+    def can_reject(self, root: TrainingRecord, info: Info) -> bool:
+        return services.can_check_training(info.context.request.user, root)
 
 
 @strawberry_django.type(FitAndProperAssessment)
@@ -247,7 +299,8 @@ class Query:
     @strawberry.field(permission_classes=[IsAuthenticated])
     def policies(self, info: Info, entity_id: strawberry.ID | None = None) -> list[PolicyType]:
         user = get_user(info)
-        qs = services.visible_policies(user).select_related("entity", "owner")
+        qs = services.visible_policies(user).select_related(
+            "entity", "owner", "approving_resolution", "approval_proposed_by", "board_approved_by", "approval_rejected_by")
         if entity_id:
             qs = qs.filter(entity_id=entity_id)
         return list(qs)
@@ -269,7 +322,35 @@ class Query:
     def training_records(self, info: Info, user_id: strawberry.ID | None = None) -> list[TrainingRecordType]:
         user = get_user(info)
         target = user_id if (user_id and _is_compliance_admin(user)) else user.id
-        return list(TrainingRecord.objects.filter(user_id=target).select_related("user").order_by("-completed_on"))
+        return list(TrainingRecord.objects.filter(user_id=target).select_related("user", "verified_by", "rejected_by")
+                    .order_by("-completed_on"))
+
+    @strawberry.field(permission_classes=[IsAuthenticated])
+    def training_to_verify(self, info: Info) -> list[TrainingRecordType]:
+        """MC12: records awaiting verification that this user may verify (never their own)."""
+        user = get_user(info)
+        qs = (TrainingRecord.objects.filter(verified=False, rejected_at__isnull=True).exclude(user=user)
+              .select_related("user").order_by("submitted_at"))
+        return [t for t in qs if services.is_training_checker(user, t)]
+
+    @strawberry.field(permission_classes=[IsAuthenticated])
+    def gifts_to_decide(self, info: Info) -> list[GiftRegisterEntryType]:
+        """MC11: entries awaiting a decision that this user may take (never their own)."""
+        user = get_user(info)
+        qs = (GiftRegisterEntry.objects.filter(accepted__isnull=True).exclude(user=user)
+              .select_related("user", "approved_by").order_by("created_at"))
+        return [g for g in qs if services.can_decide_gift(user, g)]
+
+    @strawberry.field(permission_classes=[IsAuthenticated])
+    def filings_to_confirm(self, info: Info) -> list[RegulatoryObligationType]:
+        """MC10: submitted filings whose evidence this user may confirm (never their own)."""
+        user = get_user(info)
+        qs = (RegulatoryObligation.objects.filter(status=RegulatoryObligation.Status.SUBMITTED,
+                                                  evidence_confirmed_at__isnull=True)
+              .exclude(submitted_by=user).exclude(owner=user)
+              .select_related("entity", "owner", "oversight_board", "submitted_by", "evidence_confirmed_by")
+              .order_by("submitted_at"))
+        return [ob for ob in qs if services.is_filing_checker(user, ob)]
 
     @strawberry.field(permission_classes=[IsAuthenticated])
     def fit_and_proper(self, info: Info) -> list[FitAndProperType]:
@@ -341,6 +422,7 @@ class Mutation:
         ob.status = RegulatoryObligation.Status.SUBMITTED
         ob.submitted_on = submitted_on
         ob.submitted_by = user
+        ob.submitted_at = timezone.now()  # a corrected submission restarts the MC10 check (MC-R5)
         ob.evidence_id = evidence_document_id
         ob.evidence_note = evidence_note
         ob.save()
@@ -352,19 +434,10 @@ class Mutation:
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def confirm_obligation_evidence(self, info: Info, id: strawberry.ID) -> RegulatoryObligationType:
-        """MC10 / W7 step 5: the company secretary confirms the evidence; never the submitter."""
+        """MC10 / W7 step 5: a company secretary or the Head of Risk and Compliance confirms the evidence;
+        never the submitter or the owner."""
         user = get_user(info)
-        ob = RegulatoryObligation.objects.get(pk=id)
-        if user.role != Role.COMPANY_SECRETARY:
-            raise PermissionDenied("Only the company secretary can confirm filing evidence.")
-        if ob.submitted_by_id == user.id:
-            raise PermissionDenied("The evidence must be confirmed by someone other than the person who submitted it.")
-        if not services.can_confirm_evidence(user, ob):
-            raise ValidationFailed("This filing is not awaiting confirmation.")
-        ob.evidence_confirmed_by, ob.evidence_confirmed_at = user, timezone.now()
-        ob.save(update_fields=["evidence_confirmed_by", "evidence_confirmed_at", "updated_at"])
-        log_event("OBLIGATION_EVIDENCE_CONFIRMED", actor=user, obj=ob, metadata={"submitted_by": str(ob.submitted_by_id)})
-        return ob
+        return services.confirm_evidence(RegulatoryObligation.objects.get(pk=id), user)
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def attest_policy(self, info: Info, policy_id: strawberry.ID) -> PolicyType:
@@ -391,26 +464,14 @@ class Mutation:
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def review_conflict(self, info: Info, id: strawberry.ID, status: str) -> ConflictDeclarationType:
-        """Chair/secretary decide: NOTED (participate) or RECUSED (papers hidden, no vote)."""
+        """MC4: the chair or secretary decides (vice chair or Group Company Secretary when the chair declares):
+        NOTED (participate), RECUSED (papers hidden, no vote) or CLEARED."""
         user = get_user(info)
         check_choice(status, ConflictDeclaration.Status, "status")
         if status == ConflictDeclaration.Status.DECLARED:
             raise ValidationFailed("Choose noted, recused or cleared.")
         c = ConflictDeclaration.objects.select_related("agenda_item__meeting").get(pk=id)
-        if c.user_id == user.id:
-            raise PermissionDenied("No one may decide their own conflict declaration.")
-        if not services.can_decide_conflict(user, c):
-            raise PermissionDenied("Only the chair or secretary of the board can decide this declaration "
-                                   "(the vice chair or secretary when the chair declares).")
-        c.status, c.reviewed_by, c.reviewed_at = status, user, timezone.now()
-        c.save()
-        if c.agenda_item:
-            if status == ConflictDeclaration.Status.RECUSED:
-                c.agenda_item.recused_users.add(c.user)
-            else:
-                c.agenda_item.recused_users.remove(c.user)
-        log_event(f"CONFLICT_{status}", actor=user, obj=c)
-        return c
+        return services.decide_conflict(c, user, status)
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def record_gift(self, info: Info, data: GiftInput) -> GiftRegisterEntryType:
@@ -427,22 +488,61 @@ class Mutation:
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def decide_gift(self, info: Info, id: strawberry.ID, accepted: bool) -> GiftRegisterEntryType:
         """MC11: the company secretary accepts or declines a gift entry; never the recipient."""
-        user = get_user(info)
-        if user.role != Role.COMPANY_SECRETARY:
-            raise PermissionDenied("Only the company secretary can decide gift entries.")
-        g = GiftRegisterEntry.objects.get(pk=id)
-        if g.user_id == user.id:
-            raise PermissionDenied("You cannot decide your own gift entry.")
-        if g.accepted is not None:
-            raise ValidationFailed("This gift entry has already been decided.")
-        g.accepted, g.approved_by, g.decided_at = accepted, user, timezone.now()
-        g.save(update_fields=["accepted", "approved_by", "decided_at", "updated_at"])
-        log_event("GIFT_ACCEPTED" if accepted else "GIFT_DECLINED", actor=user, obj=g, metadata={"recipient": str(g.user_id)})
-        return g
+        return services.decide_gift(GiftRegisterEntry.objects.get(pk=id), get_user(info), accepted)
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def record_training(self, info: Info, data: TrainingInput) -> TrainingRecordType:
+        """MC12 maker step: the director records their own training; it stays unverified until checked."""
         user = get_user(info)
+        if data.hours <= 0:
+            raise ValidationFailed("Hours must be more than zero.")
         t = TrainingRecord.objects.create(user=user, created_by=user, **strawberry.asdict(data))
         log_event("TRAINING_RECORDED", actor=user, obj=t)
         return t
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def update_training(self, info: Info, id: strawberry.ID, data: TrainingInput) -> TrainingRecordType:
+        """The director corrects their own record; verification starts again (MC-R5)."""
+        user = get_user(info)
+        t = TrainingRecord.objects.get(pk=id)
+        if data.hours <= 0:
+            raise ValidationFailed("Hours must be more than zero.")
+        return services.update_training(t, user, strawberry.asdict(data))
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def verify_training(self, info: Info, id: strawberry.ID) -> TrainingRecordType:
+        """MC12: the company secretary verifies; never the director whose record it is."""
+        user = get_user(info)
+        return services.verify_training(TrainingRecord.objects.get(pk=id), user)
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def reject_training(self, info: Info, id: strawberry.ID, reason: str) -> TrainingRecordType:
+        user = get_user(info)
+        return services.reject_training(TrainingRecord.objects.get(pk=id), user, reason)
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def propose_policy_approval(self, info: Info, id: strawberry.ID, resolution_reference: str) -> PolicyType:
+        """MC14 maker step: the owner links the passed resolution; the company secretary then sets APPROVED."""
+        user = get_user(info)
+        p = services.visible_policies(user).filter(pk=id).first()
+        if p is None:
+            raise PermissionDenied()
+        if not services.can_propose_policy_approval(user, p):
+            raise PermissionDenied("Only the policy owner can propose board approval of a draft or under-review policy.")
+        return propose_board_approval(p, user, resolution_by_reference(resolution_reference), entity_id=p.entity_id,
+                                      board_id=p.approving_board_id, event="POLICY_APPROVAL_PROPOSED")
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def approve_policy(self, info: Info, id: strawberry.ID) -> PolicyType:
+        """MC14 checker step: the company secretary marks the policy approved against the passed resolution."""
+        user = get_user(info)
+        p = Policy.objects.select_related("approving_resolution__board").get(pk=id)
+        return set_board_approval(p, user, entity_id=p.entity_id, board_id=p.approving_board_id,
+                                  event="POLICY_BOARD_APPROVED",
+                                  apply={"status": Policy.Status.APPROVED, "approved_on": timezone.localdate()})
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def reject_policy_approval(self, info: Info, id: strawberry.ID, reason: str) -> PolicyType:
+        user = get_user(info)
+        p = Policy.objects.select_related("approving_resolution").get(pk=id)
+        return reject_board_approval(p, user, reason, "POLICY_APPROVAL_REJECTED")

@@ -6,8 +6,10 @@ from datetime import timedelta
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from apps.accounts.models import User
+from apps.accounts.models import User, UserDesignation
+from apps.approvals import services as approvals
 from apps.audit.models import AuditLog
+from apps.core.errors import PermissionDenied
 from apps.core.models import SystemSettings
 from apps.documents.models import Document
 from apps.entities.models import Board, BoardMembership, Entity
@@ -83,39 +85,138 @@ WITHDRAW = "mutation($id:ID!,$r:String!){ withdrawResolution(id:$id, reason:$r){
 CAST = "mutation($r:ID!,$c:String!,$m:String! = \"\"){ castVote(resolutionId:$r, choice:$c, comment:$m){ receiptHash } }"
 
 
-class MakerCheckerTest(ResolutionTestBase):
-    """MC9 / M06-R10: the drafter cannot open or withdraw."""
+OPEN_R = "mutation($id:ID!,$c:DateTime,$r:String!){ openVoting(id:$id, closesAt:$c, reason:$r){ status pendingApproval{ id rule action } } }"
 
-    def test_drafter_cannot_open_but_other_manager_can(self):
+
+class MakerCheckerTest(ResolutionTestBase):
+    """MC9 / M06-R10: the drafter submits opening or withdrawal; another manager approves.
+    A chair or secretary who did not draft it acts directly."""
+
+    def test_drafter_submits_opening_and_other_manager_approves(self):
         r = self.draft()
         res = self.q(self.sec, OPEN, id=str(r.id))
-        self.assertIn("errors", res)
-        self.assertIn("MC9", res["errors"][0]["message"])
-        res = self.q(self.chair, OPEN, id=str(r.id))
-        self.assertNotIn("errors", res, res)
-        self.assertEqual(res["data"]["openVoting"]["status"], "OPEN")
+        self.assertIn("reason", res["errors"][0]["message"])  # the drafter must give the checker a reason
+        d = self.q(self.sec, OPEN_R, id=str(r.id), r="Ready for the board")["data"]["openVoting"]
+        self.assertEqual((d["status"], d["pendingApproval"]["action"]), ("DRAFT", "MC9_OPEN_VOTING"))
+        req = approvals.pending_request_for(r)
+        self.assertEqual(list(approvals.checkers_for(req)), [self.chair])
+        with self.assertRaises(PermissionDenied):
+            approvals.approve(self.sec, req.pk)
+        with self.assertRaises(PermissionDenied):
+            approvals.approve(self.d1, req.pk)  # a member who does not manage the board
+        # While the request waits, nobody opens around it.
+        self.assertIn("awaiting approval", self.q(self.chair, OPEN, id=str(r.id))["errors"][0]["message"])
+        req, result = approvals.approve(self.chair, req.pk)
+        self.assertEqual(req.status, "APPROVED")
+        r.refresh_from_db()
+        self.assertEqual(r.status, "OPEN")
+        self.assertEqual(set(r.eligible_voters.all()), {self.chair, self.d1, self.d2})
+        log = AuditLog.objects.get(action="VOTING_OPENED")
+        self.assertEqual((log.actor, log.metadata["maker"], log.metadata["rule"]), (self.chair, "sec@example.com", "MC9"))
 
-    def test_drafter_cannot_withdraw(self):
+    def test_voter_snapshot_taken_at_approval(self):
         r = self.draft()
-        self.assertIn("errors", self.q(self.sec, WITHDRAW, id=str(r.id), r="No longer needed"))
+        self.q(self.sec, OPEN_R, id=str(r.id), r="Ready")
+        d3 = self.user("d3")
+        self.seat(d3, "MEMBER")  # appointed after submission, before approval
+        approvals.approve(self.chair, approvals.pending_request_for(r).pk)
+        r.refresh_from_db()
+        self.assertIn(d3, r.eligible_voters.all())
+
+    def test_apply_time_revalidation(self):
+        r = self.draft(method=Resolution.Method.CIRCULAR)
+        self.q(self.sec, OPEN_R, id=str(r.id), r="Ready")
+        cfg = SystemSettings.load()
+        cfg.circular_resolutions_allowed = False  # D3 switched off meanwhile
+        cfg.save()
+        req, _ = approvals.approve(self.chair, approvals.pending_request_for(r).pk)
+        self.assertEqual(req.status, "FAILED")
+        self.assertIn("switched off", req.decision_reason)
+        r.refresh_from_db()
+        self.assertEqual(r.status, "DRAFT")
+
+    def test_past_closing_time_fails_at_approval(self):
+        r = self.draft()
+        soon = timezone.now() + timedelta(minutes=5)
+        self.q(self.sec, OPEN_R, id=str(r.id), c=soon.isoformat(), r="Quick vote")
+        req = approvals.pending_request_for(r)
+        req.payload = {"closes_at": (timezone.now() - timedelta(minutes=1)).isoformat()}
+        req.save()
+        req, _ = approvals.approve(self.chair, req.pk)
+        self.assertEqual(req.status, "FAILED")
+        self.assertIn("future", req.decision_reason)
+
+    def test_non_drafter_manager_opens_directly(self):
+        r = self.draft()
+        res = self.q(self.chair, OPEN, id=str(r.id))
+        self.assertEqual(res["data"]["openVoting"]["status"], "OPEN", res)
+        self.assertIsNone(approvals.pending_request_for(r))
+
+    def test_chair_drafter_with_dual_seat_cannot_check_own(self):
+        # The chair drafted it and also holds a secretary seat on the board: still the maker.
+        self.seat(self.chair, "SECRETARY", voting=False, board=self.other_board)
+        r = self.draft(created_by=self.chair)
+        self.q(self.chair, OPEN_R, id=str(r.id), r="Ready")
+        req = approvals.pending_request_for(r)
+        self.assertEqual(list(approvals.checkers_for(req)), [self.sec])
+        with self.assertRaises(PermissionDenied):
+            approvals.approve(self.chair, req.pk)
+        approvals.approve(self.sec, req.pk)
+        r.refresh_from_db()
+        self.assertEqual(r.status, "OPEN")
+
+    def test_only_manager_is_drafter_routes_to_gcs(self):
+        BoardMembership.objects.filter(user=self.chair).delete()
+        gcs = self.user("gcs", "COMPANY_SECRETARY")
+        UserDesignation.objects.create(user=gcs, code="GROUP_COMPANY_SECRETARY")
+        r = self.draft()
+        self.q(self.sec, OPEN_R, id=str(r.id), r="Ready")
+        req = approvals.pending_request_for(r)
+        self.assertTrue(approvals.is_fallback_routed(req))
+        self.assertEqual(list(approvals.checkers_for(req)), [gcs])
+
+    def test_drafter_submits_withdrawal(self):
+        r = self.draft()
+        d = self.q(self.sec, WITHDRAW, id=str(r.id), r="No longer needed")["data"]["withdrawResolution"]
+        self.assertEqual(d["status"], "DRAFT")
+        req = approvals.pending_request_for(r)
+        self.assertEqual(req.action, "MC9_WITHDRAW")
+        self.assertIn("awaiting approval", self.q(self.chair, WITHDRAW, id=str(r.id), r="x")["errors"][0]["message"])
+        approvals.approve(self.chair, req.pk)
+        r.refresh_from_db()
+        self.assertEqual((r.status, r.outcome_note), ("WITHDRAWN", "No longer needed"))
+
+    def test_non_drafter_withdraws_directly(self):
+        r = self.draft()
         res = self.q(self.chair, WITHDRAW, id=str(r.id), r="No longer needed")
         self.assertEqual(res["data"]["withdrawResolution"]["status"], "WITHDRAWN", res)
 
     def test_withdraw_needs_reason_and_closed_cannot_be_withdrawn(self):
         r = self.draft()
         self.assertIn("errors", self.q(self.chair, WITHDRAW, id=str(r.id), r="  "))
+        self.assertIn("errors", self.q(self.sec, WITHDRAW, id=str(r.id), r="  "))
         r.status = Resolution.Status.PASSED
         r.save()
         self.assertIn("errors", self.q(self.chair, WITHDRAW, id=str(r.id), r="Reason"))
+        self.assertIn("errors", self.q(self.sec, WITHDRAW, id=str(r.id), r="Reason"))
+
+    def test_direct_service_still_refuses_drafter(self):
+        r = self.draft()
+        with self.assertRaises(PermissionDenied):
+            services.open_voting(r, self.sec)
+        with self.assertRaises(PermissionDenied):
+            services.withdraw(r, self.sec, "x")
 
     def test_blocked_reasons_exposed(self):
         r = self.draft()
-        query = "query($id:ID!){ resolution(id:$id){ canManage draftedByMe openBlockedReason withdrawBlockedReason closeBlockedReason } }"
+        query = ("query($id:ID!){ resolution(id:$id){ canManage draftedByMe needsApproval openBlockedReason "
+                 "withdrawBlockedReason closeBlockedReason pendingApproval{ id } } }")
         mine = self.q(self.sec, query, id=str(r.id))["data"]["resolution"]
-        self.assertTrue(mine["draftedByMe"])
-        self.assertIn("MC9", mine["openBlockedReason"])
-        self.assertIn("MC9", mine["withdrawBlockedReason"])
+        self.assertTrue(mine["draftedByMe"] and mine["needsApproval"])
+        self.assertIsNone(mine["openBlockedReason"])  # may submit for approval
+        self.assertIsNone(mine["withdrawBlockedReason"])
         theirs = self.q(self.chair, query, id=str(r.id))["data"]["resolution"]
+        self.assertFalse(theirs["needsApproval"])
         self.assertIsNone(theirs["openBlockedReason"])
         self.assertEqual(theirs["closeBlockedReason"], "Voting is not open.")
 

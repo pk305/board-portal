@@ -16,7 +16,11 @@ const SECRETARIAT = ["SUPER_ADMIN", "COMPANY_SECRETARY"];
 export const NAV_GROUPS: NavGroup[] = [
   {
     title: "Overview",
-    items: [{ title: "Home", url: "/dashboard", icon: "dashboard" }],
+    items: [
+      { title: "Home", url: "/dashboard", icon: "dashboard" },
+      // Maker-checker inbox (W8): anyone may be a maker or a checker (designations, board chairs).
+      { title: "Approvals", url: "/approvals", icon: "approval" },
+    ],
   },
   {
     title: "Board work",

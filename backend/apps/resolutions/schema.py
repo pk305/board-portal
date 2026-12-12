@@ -9,6 +9,8 @@ from strawberry import auto
 from strawberry.types import Info
 
 from apps.accounts.types import UserType
+from apps.approvals import services as approvals
+from apps.approvals.pending import PendingApproval, pending_approval_for
 from apps.audit.services import log_event
 from apps.core.errors import PermissionDenied, ValidationFailed
 from apps.core.permissions import IsAuthenticated, get_user
@@ -25,6 +27,7 @@ from apps.entities.access import (
 )
 
 from . import services
+from .approval_actions import OPEN_VOTING, WITHDRAW
 from .models import Resolution, Vote
 
 
@@ -111,9 +114,20 @@ class ResolutionType:
     def drafted_by_me(self, root: Resolution, info: Info) -> bool:
         return root.created_by_id is not None and root.created_by_id == info.context.request.user.pk
 
-    @strawberry_django.field(description="Why the current user cannot open voting; null when they can.")
+    @strawberry_django.field(description="Why the current user can neither open voting nor submit the opening "
+                                         "for approval; null when they can (the drafter submits, MC9).")
     def open_blocked_reason(self, root: Resolution, info: Info) -> str | None:
         return services.open_blocked_reason(root, info.context.request.user)
+
+    @strawberry_django.field(description="MC9: opening or withdrawing by this user needs a checker (they drafted it).")
+    def needs_approval(self, root: Resolution, info: Info) -> bool:
+        return services.is_drafter(root, info.context.request.user)
+
+    @strawberry_django.field(description="An MC9 request (open voting or withdraw) awaiting a checker; managers only.")
+    def pending_approval(self, root: Resolution, info: Info) -> PendingApproval | None:
+        if not can_manage_board(info.context.request.user, root.board_id):
+            return None
+        return pending_approval_for(root)
 
     @strawberry_django.field(description="Why the current user cannot close voting; null when they can.")
     def close_blocked_reason(self, root: Resolution, info: Info) -> str | None:
@@ -255,11 +269,18 @@ class Mutation:
             log_event("RESOLUTION_CREATED", actor=user, obj=r)
         return r
 
-    @strawberry.mutation(permission_classes=[IsAuthenticated])
-    def open_voting(self, info: Info, id: strawberry.ID, closes_at: datetime | None = None) -> ResolutionType:
+    @strawberry.mutation(permission_classes=[IsAuthenticated],
+                         description="Open voting. MC9: a chair or secretary who did not draft the resolution opens it now; "
+                                     "the drafter's call submits the opening for approval (reason required) and "
+                                     "returns the resolution still in draft, with pendingApproval set.")
+    def open_voting(self, info: Info, id: strawberry.ID, closes_at: datetime | None = None,
+                    reason: str = "") -> ResolutionType:
         user = get_user(info)
         r = _get(id)
         assert_can_manage_board(user, r.board_id)
+        if services.is_drafter(r, user):
+            approvals.submit(user, OPEN_VOTING, r, {"closes_at": closes_at}, reason)
+            return r
         return services.open_voting(r, user, closes_at)
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
@@ -301,9 +322,15 @@ class Mutation:
         services.close(r, actor=user, outcome_note=outcome_note.strip())
         return r
 
-    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    @strawberry.mutation(permission_classes=[IsAuthenticated],
+                         description="Withdraw. MC9: the drafter's call submits the withdrawal for approval instead.")
     def withdraw_resolution(self, info: Info, id: strawberry.ID, reason: str) -> ResolutionType:
         user = get_user(info)
         r = _get(id)
         assert_can_manage_board(user, r.board_id)
+        if services.is_drafter(r, user):
+            if not reason.strip():
+                raise ValidationFailed("A reason is required to withdraw a resolution.")
+            approvals.submit(user, WITHDRAW, r, {}, reason)
+            return r
         return services.withdraw(r, user, reason)

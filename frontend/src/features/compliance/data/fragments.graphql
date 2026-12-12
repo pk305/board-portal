@@ -1,0 +1,45 @@
+fragment TrainingCheck on TrainingRecordType {
+  id
+  title
+  provider
+  topic
+  hours
+  completedOn
+  verified
+  verificationStatus
+  submittedAt
+  verifiedAt
+  rejectionReason
+  verifiedBy {
+    id
+    fullName
+  }
+  rejectedBy {
+    id
+    fullName
+  }
+  canEdit
+  canVerify
+  canReject
+}
+
+fragment PolicyApproval on PolicyType {
+  status
+  approvedOn
+  approvingResolutionReference
+  boardApprovalStatus
+  approvalProposedAt
+  boardApprovedAt
+  approvalRejectionReason
+  approvalProposedBy {
+    id
+    fullName
+  }
+  boardApprovedBy {
+    id
+    fullName
+  }
+  canProposeApproval
+  canApprove
+  canRejectApproval
+}

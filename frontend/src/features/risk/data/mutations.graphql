@@ -1,0 +1,51 @@
+mutation ConfirmCapitalPosition($id: ID!) {
+  confirmCapitalPosition(id: $id) {
+    id
+    ...CapitalCheck
+  }
+}
+
+mutation RejectCapitalPosition($id: ID!, $reason: String!) {
+  rejectCapitalPosition(id: $id, reason: $reason) {
+    id
+    ...CapitalCheck
+  }
+}
+
+mutation ConfirmKriReading($id: ID!) {
+  confirmKriReading(id: $id) {
+    id
+    ...FigureCheck
+  }
+}
+
+mutation RejectKriReading($id: ID!, $reason: String!) {
+  rejectKriReading(id: $id, reason: $reason) {
+    id
+    ...FigureCheck
+  }
+}
+
+mutation ProposePlacementApproval($id: ID!, $resolutionReference: String!) {
+  proposePlacementApproval(id: $id, resolutionReference: $resolutionReference) {
+    id
+    status
+    ...PlacementApproval
+  }
+}
+
+mutation ApprovePlacement($id: ID!) {
+  approvePlacement(id: $id) {
+    id
+    status
+    ...PlacementApproval
+  }
+}
+
+mutation RejectPlacementApproval($id: ID!, $reason: String!) {
+  rejectPlacementApproval(id: $id, reason: $reason) {
+    id
+    status
+    ...PlacementApproval
+  }
+}

@@ -26,3 +26,30 @@ mutation AddAnnotation($versionId: ID!, $note: String!, $page: Int!, $shared: Bo
     id
   }
 }
+
+# Placing a hold is immediate; removing one goes to Group Legal (MC7).
+mutation PlaceLegalHold($id: ID!) {
+  setLegalHold(id: $id, on: true) {
+    id
+    legalHold
+  }
+}
+
+mutation RequestLegalHoldRemoval($id: ID!, $reason: String!) {
+  requestLegalHoldRemoval(id: $id, reason: $reason) {
+    id
+    legalHold
+    legalHoldRemovalApproval {
+      ...PendingRecordApproval
+    }
+  }
+}
+
+mutation SubmitDocumentDisposal($id: ID!, $reason: String!) {
+  submitDocumentDisposal(id: $id, reason: $reason) {
+    id
+    disposalApproval {
+      ...PendingRecordApproval
+    }
+  }
+}

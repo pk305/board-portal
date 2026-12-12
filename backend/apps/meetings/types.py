@@ -6,6 +6,7 @@ import strawberry_django
 from strawberry import auto
 
 from apps.accounts.types import UserType
+from apps.approvals.pending import PendingApproval, pending_approval_for
 from apps.entities.types import BoardType
 
 from .models import (
@@ -42,6 +43,16 @@ def _can_manage(info: strawberry.Info, board_id) -> bool:
     key = ("manage", board_id)
     if key not in cache:
         cache[key] = can_manage_board(_request(info).user, board_id)
+    return cache[key]
+
+
+def _pack_approval(info: strawberry.Info, meeting: Meeting) -> PendingApproval | None:
+    from .approval_actions import PUBLISH_PACK
+
+    cache = _cache(info)
+    key = ("pack_approval", meeting.pk)
+    if key not in cache:
+        cache[key] = pending_approval_for(meeting, PUBLISH_PACK)
     return cache[key]
 
 
@@ -121,6 +132,21 @@ class MinutesType:
     def can_edit(self, root: Minutes, info: strawberry.Info) -> bool:
         return root.status == Minutes.Status.DRAFT and _can_manage(info, root.meeting.board_id)
 
+    @strawberry_django.field(description="MC5 approval routed to the Group Company Secretary, awaiting a checker")
+    def pending_approval(self, root: Minutes, info: strawberry.Info) -> PendingApproval | None:
+        if not _can_manage(info, root.meeting.board_id):
+            return None
+        from .approval_actions import APPROVE_MINUTES
+
+        return pending_approval_for(root, APPROVE_MINUTES)
+
+    @strawberry_django.field(description="MC-R7: no current chair may approve these circulated minutes (the chair "
+                                         "wrote them, or there is no chair), so the approval must be routed")
+    def needs_escalated_approval(self, root: Minutes, info: strawberry.Info) -> bool:
+        from .services import minutes_need_escalated_approval
+
+        return _can_manage(info, root.meeting.board_id) and minutes_need_escalated_approval(root)
+
 
 @strawberry_django.type(ActionItem)
 class ActionItemType:
@@ -184,9 +210,15 @@ class MeetingType:
             return []
         return [s for s in MEETING_TRANSITIONS.get(root.status, ()) if s not in MEETING_STATUSES_SET_BY_WORKFLOW]
 
-    @strawberry_django.field(description="Whether the pack can be published now (meeting is scheduled)")
+    @strawberry_django.field(description="Whether the viewer may submit the pack for the chair's approval (MC8): "
+                                         "the meeting is scheduled and no publication request is pending")
     def can_publish_pack(self, root: Meeting, info: strawberry.Info) -> bool:
-        return root.status == Meeting.Status.SCHEDULED and _can_manage(info, root.board_id)
+        return (root.status == Meeting.Status.SCHEDULED and _can_manage(info, root.board_id)
+                and _pack_approval(info, root) is None)
+
+    @strawberry_django.field(description="The pack's publication request awaiting the chair's approval (MC8)")
+    def pack_approval(self, root: Meeting, info: strawberry.Info) -> PendingApproval | None:
+        return _pack_approval(info, root) if _can_manage(info, root.board_id) else None
 
     @strawberry_django.field(description="Publishing now would be inside the pack notice period (objective O2)")
     def pack_publication_late(self, root: Meeting) -> bool:

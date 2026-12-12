@@ -4,18 +4,18 @@ from datetime import timedelta
 import strawberry
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 from strawberry.types import Info
 
+from apps.approvals import services as approvals
 from apps.audit.services import log_event
 from apps.core.errors import PermissionDenied, ValidationFailed
 from apps.core.models import Classification
 from apps.core.permissions import IsAuthenticated, Role, get_user
 from apps.core.types import check_choice
-from apps.entities.access import assert_can_manage_board, can_manage_board, managed_board_ids, visible_board_ids
+from apps.entities.access import assert_can_manage_board, can_manage_board, visible_board_ids
 
-from . import storage
+from . import services, storage
 from .integrity import verify_upload
 from .access import get_document_for, visible_documents
 from .models import Annotation, Document, DocumentAccessLog, DocumentVersion, Folder
@@ -66,14 +66,7 @@ def _can_upload(user, board_id, agenda_item=None) -> bool:
 
 
 def _can_manage_record(user, doc) -> bool:
-    """Records controls (archive, legal hold, disposal): board chair/secretary, or admins for group-wide records."""
-    if doc.board_id:
-        return can_manage_board(user, doc.board_id)
-    return user.role in Role.ADMINS
-
-
-def _due_for_disposal(qs):
-    return qs.filter(retention_until__lt=timezone.localdate(), legal_hold=False, disposal_approved_at__isnull=True)
+    return services.can_manage_record(user, doc)
 
 
 @strawberry.type
@@ -148,12 +141,12 @@ class Query:
 
     @strawberry.field(permission_classes=[IsAuthenticated])
     def documents_due_for_disposal(self, info: Info) -> list[DocumentType]:
-        """M04-R9: records past their retention date, not on legal hold, awaiting disposal approval."""
+        """M04-R9: records past their retention date, not on legal hold and not yet disposed of, that the
+        viewer (the company secretary) may put forward for disposal. Includes records already awaiting
+        Group Legal (see disposalApproval)."""
         user = get_user(info)
-        qs = _due_for_disposal(visible_documents(user)).filter(
-            Q(board_id__in=managed_board_ids(user)) | (Q(board__isnull=True) if user.role in Role.ADMINS else Q(pk__in=[]))
-        )
-        return list(qs.select_related("current_version", "author").order_by("retention_until")[:500])
+        qs = services.due_for_disposal(visible_documents(user)).filter(services.disposal_scope_q(user))
+        return list(qs.select_related("current_version", "author", "board").order_by("retention_until")[:500])
 
 
 @strawberry.type
@@ -288,15 +281,27 @@ class Mutation:
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def set_legal_hold(self, info: Info, id: strawberry.ID, on: bool) -> DocumentType:
+        """Placing a legal hold is immediate (it protects the record). Removing one needs Group Legal's
+        approval (MC7): use requestLegalHoldRemoval."""
         user = get_user(info)
         doc = get_document_for(user, id)
         if not _can_manage_record(user, doc):
             raise PermissionDenied()
         if doc.legal_hold == on:
             return doc
-        doc.legal_hold = on
+        if not on:
+            raise ValidationFailed("Removing a legal hold needs Group Legal's approval. Submit the removal with a reason.")
+        doc.legal_hold = True
         doc.save(update_fields=["legal_hold", "updated_at"])
-        log_event("LEGAL_HOLD_ON" if on else "LEGAL_HOLD_OFF", actor=user, obj=doc)
+        log_event("LEGAL_HOLD_ON", actor=user, obj=doc)
+        return doc
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def request_legal_hold_removal(self, info: Info, id: strawberry.ID, reason: str) -> DocumentType:
+        """MC7 maker step: the hold stays on until Group Legal approves (see legalHoldRemovalApproval)."""
+        user = get_user(info)
+        doc = get_document_for(user, id)
+        approvals.submit(user, "MC7_REMOVE_LEGAL_HOLD", doc, {}, reason)
         return doc
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
@@ -318,25 +323,14 @@ class Mutation:
         return folder
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
-    def approve_document_disposal(self, info: Info, id: strawberry.ID) -> bool:
-        """M04-R9: record approval to dispose of a record past retention. Never a hard delete (S5):
-        the record is archived and its approval recorded."""
+    def submit_document_disposal(self, info: Info, id: strawberry.ID, reason: str) -> DocumentType:
+        """MC6 maker step (M04-R9, M04-R11): the company secretary puts a record past its retention date
+        forward for disposal. Nothing changes until Group Legal approves (see disposalApproval); approval
+        archives the record, never a hard delete (S5)."""
         user = get_user(info)
         doc = get_document_for(user, id)
-        if not _can_manage_record(user, doc):
-            raise PermissionDenied("Only the chair or secretary of the board can approve disposal.")
-        if doc.legal_hold:
-            raise PermissionDenied("Document is under legal hold.")
-        if doc.disposal_approved_at:
-            raise ValidationFailed("Disposal has already been approved.")
-        if doc.retention_until is None or doc.retention_until >= timezone.localdate():
-            raise ValidationFailed("This record has not passed its retention date.")
-        now = timezone.now()
-        doc.disposal_approved_at, doc.disposal_approved_by, doc.deleted_at = now, user, doc.deleted_at or now
-        doc.save(update_fields=["disposal_approved_at", "disposal_approved_by", "deleted_at", "updated_at"])
-        log_event("DOCUMENT_DISPOSAL_APPROVED", actor=user, obj=doc,
-                  metadata={"retention_until": doc.retention_until.isoformat()})
-        return True
+        approvals.submit(user, "MC6_DISPOSE_RECORD", doc, {}, reason)
+        return doc
 
 
 __all__ = ["Query", "Mutation", "DocumentVersionType"]

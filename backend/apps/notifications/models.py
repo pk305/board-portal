@@ -14,6 +14,7 @@ class Notification(models.Model):
         COMPLIANCE = "COMPLIANCE"
         RECORDS = "RECORDS"
         SECURITY = "SECURITY"
+        APPROVAL = "APPROVAL"
         GENERAL = "GENERAL"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

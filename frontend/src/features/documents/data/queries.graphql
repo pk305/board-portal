@@ -10,6 +10,10 @@ query Documents($boardId: ID, $meetingId: ID, $docType: String, $search: String)
     updatedAt
     retentionUntil
     legalHold
+    canManageRecord
+    legalHoldRemovalApproval {
+      ...PendingRecordApproval
+    }
     author {
       id
       fullName
@@ -34,6 +38,22 @@ query Annotations($versionId: ID!) {
     user {
       id
       fullName
+    }
+  }
+}
+
+# M04-R9 / MC6: records past retention that the company secretary may put forward for disposal.
+query DocumentsDueForDisposal {
+  documentsDueForDisposal {
+    id
+    title
+    docType
+    classification
+    retentionUntil
+    boardName
+    canSubmitDisposal
+    disposalApproval {
+      ...PendingRecordApproval
     }
   }
 }

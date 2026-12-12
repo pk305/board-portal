@@ -9,6 +9,8 @@ export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' |
 export type NotificationsNotificationKindEnum =
   /** Action Item */
   | 'ACTION_ITEM'
+  /** Approval */
+  | 'APPROVAL'
   /** Board Pack */
   | 'BOARD_PACK'
   /** Compliance */

@@ -1,0 +1,22 @@
+import * as Types from '../../../../gql/graphql-types';
+
+import { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-node/core';
+/** Internal type. DO NOT USE DIRECTLY. */
+export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
+/** policy | status */
+export type CompliancePolicyStatusEnum =
+  /** Approved */
+  | 'APPROVED'
+  /** Draft */
+  | 'DRAFT'
+  /** Retired */
+  | 'RETIRED'
+  /** Under Review */
+  | 'UNDER_REVIEW';
+
+export type TrainingCheckFragment = { id: string, title: string, provider: string, topic: string, hours: string, completedOn: string, verified: boolean, verificationStatus: string, submittedAt: string, verifiedAt: string | null, rejectionReason: string, canEdit: boolean, canVerify: boolean, canReject: boolean, verifiedBy: { id: string, fullName: string } | null, rejectedBy: { id: string, fullName: string } | null };
+
+export type PolicyApprovalFragment = { status: Types.CompliancePolicyStatusEnum, approvedOn: string | null, approvingResolutionReference: string | null, boardApprovalStatus: string, approvalProposedAt: string | null, boardApprovedAt: string | null, approvalRejectionReason: string, canProposeApproval: boolean, canApprove: boolean, canRejectApproval: boolean, approvalProposedBy: { id: string, fullName: string } | null, boardApprovedBy: { id: string, fullName: string } | null };
+
+export const TrainingCheckFragmentDoc = {"kind":"Document","definitions":[{"kind":"FragmentDefinition","name":{"kind":"Name","value":"TrainingCheck"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"TrainingRecordType"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"title"}},{"kind":"Field","name":{"kind":"Name","value":"provider"}},{"kind":"Field","name":{"kind":"Name","value":"topic"}},{"kind":"Field","name":{"kind":"Name","value":"hours"}},{"kind":"Field","name":{"kind":"Name","value":"completedOn"}},{"kind":"Field","name":{"kind":"Name","value":"verified"}},{"kind":"Field","name":{"kind":"Name","value":"verificationStatus"}},{"kind":"Field","name":{"kind":"Name","value":"submittedAt"}},{"kind":"Field","name":{"kind":"Name","value":"verifiedAt"}},{"kind":"Field","name":{"kind":"Name","value":"rejectionReason"}},{"kind":"Field","name":{"kind":"Name","value":"verifiedBy"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"fullName"}}]}},{"kind":"Field","name":{"kind":"Name","value":"rejectedBy"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"fullName"}}]}},{"kind":"Field","name":{"kind":"Name","value":"canEdit"}},{"kind":"Field","name":{"kind":"Name","value":"canVerify"}},{"kind":"Field","name":{"kind":"Name","value":"canReject"}}]}}]} as unknown as DocumentNode<TrainingCheckFragment, unknown>;
+export const PolicyApprovalFragmentDoc = {"kind":"Document","definitions":[{"kind":"FragmentDefinition","name":{"kind":"Name","value":"PolicyApproval"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"PolicyType"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"status"}},{"kind":"Field","name":{"kind":"Name","value":"approvedOn"}},{"kind":"Field","name":{"kind":"Name","value":"approvingResolutionReference"}},{"kind":"Field","name":{"kind":"Name","value":"boardApprovalStatus"}},{"kind":"Field","name":{"kind":"Name","value":"approvalProposedAt"}},{"kind":"Field","name":{"kind":"Name","value":"boardApprovedAt"}},{"kind":"Field","name":{"kind":"Name","value":"approvalRejectionReason"}},{"kind":"Field","name":{"kind":"Name","value":"approvalProposedBy"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"fullName"}}]}},{"kind":"Field","name":{"kind":"Name","value":"boardApprovedBy"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"fullName"}}]}},{"kind":"Field","name":{"kind":"Name","value":"canProposeApproval"}},{"kind":"Field","name":{"kind":"Name","value":"canApprove"}},{"kind":"Field","name":{"kind":"Name","value":"canRejectApproval"}}]}}]} as unknown as DocumentNode<PolicyApprovalFragment, unknown>;

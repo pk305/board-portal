@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "apps.evaluations",
     "apps.audit",
     "apps.notifications",
+    "apps.approvals",  # maker-checker engine (doc 02 MC-R1..R8)
     "apps.migration",  # import_portal_data (document 06, DL9); no models
 ]
 
@@ -192,6 +193,7 @@ CELERY_BEAT_SCHEDULE = {
     "retention-review": {"task": "apps.documents.tasks.flag_records_due_for_disposal", "schedule": crontab(hour=3, minute=0, day_of_month=1)},
     "close-due-resolutions": {"task": "apps.resolutions.tasks.close_due_resolutions", "schedule": crontab(minute="*/15")},
     "evaluation-reminders": {"task": "apps.evaluations.tasks.send_evaluation_reminders", "schedule": crontab(hour=8, minute=0)},
+    "approval-escalation": {"task": "apps.approvals.tasks.escalate_overdue_approvals", "schedule": crontab(hour=7, minute=30)},
 }
 
 # --- Email ----------------------------------------------------------------

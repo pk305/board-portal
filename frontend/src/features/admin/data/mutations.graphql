@@ -1,47 +1,63 @@
-mutation CreateUser($data: CreateUserInput!) {
-  createUser(data: $data) {
-    oneTimePassword
-    user {
-      ...UserFields
-    }
+# MC1 / MC2: each of these submits a request for a second administrator's approval
+# and returns it (status PENDING). Only deactivateUser takes effect at once.
+fragment SubmittedRequest on ApprovalRequestType {
+  id
+  status
+  actionTitle
+  targetLabel
+}
+
+mutation CreateUser($data: CreateUserInput!, $reason: String!) {
+  createUser(data: $data, reason: $reason) {
+    ...SubmittedRequest
   }
 }
 
-mutation SetUserActive($userId: ID!, $active: Boolean!) {
-  setUserActive(userId: $userId, active: $active) {
+mutation DeactivateUser($userId: ID!, $reason: String!) {
+  deactivateUser(userId: $userId, reason: $reason) {
     id
     isActive
   }
 }
 
-mutation ResetUserPassword($userId: ID!) {
-  resetUserPassword(userId: $userId) {
-    oneTimePassword
-    user {
-      id
-      fullName
-      mustChangePassword
-      isLocked
-    }
+mutation ReactivateUser($userId: ID!, $reason: String!) {
+  reactivateUser(userId: $userId, reason: $reason) {
+    ...SubmittedRequest
   }
 }
 
-mutation ChangeUserRole($userId: ID!, $role: String!) {
-  changeUserRole(userId: $userId, role: $role) {
-    id
-    role
+mutation ResetUserPassword($userId: ID!, $reason: String!) {
+  resetUserPassword(userId: $userId, reason: $reason) {
+    ...SubmittedRequest
   }
 }
 
-mutation UnlockUser($userId: ID!) {
-  unlockUser(userId: $userId) {
-    id
-    isLocked
+mutation ChangeUserRole($userId: ID!, $role: String!, $reason: String!) {
+  changeUserRole(userId: $userId, role: $role, reason: $reason) {
+    ...SubmittedRequest
   }
 }
 
-mutation ResetUserMfa($userId: ID!) {
-  resetUserMfa(userId: $userId) {
-    ok
+mutation UnlockUser($userId: ID!, $reason: String!) {
+  unlockUser(userId: $userId, reason: $reason) {
+    ...SubmittedRequest
+  }
+}
+
+mutation ResetUserMfa($userId: ID!, $reason: String!) {
+  resetUserMfa(userId: $userId, reason: $reason) {
+    ...SubmittedRequest
+  }
+}
+
+mutation GrantDesignation($userId: ID!, $code: String!, $reason: String!) {
+  grantDesignation(userId: $userId, code: $code, reason: $reason) {
+    ...SubmittedRequest
+  }
+}
+
+mutation EndDesignation($userId: ID!, $code: String!, $reason: String!) {
+  endDesignation(userId: $userId, code: $code, reason: $reason) {
+    ...SubmittedRequest
   }
 }

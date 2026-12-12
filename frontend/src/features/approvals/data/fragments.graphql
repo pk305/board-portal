@@ -1,0 +1,23 @@
+fragment ApprovalSummary on ApprovalRequestType {
+  id
+  action
+  rule
+  actionTitle
+  status
+  statusLabel
+  targetLabel
+  submittedAt
+  decidedAt
+  decisionReason
+  escalatedAt
+  ageWorkingDays
+  version
+  maker {
+    id
+    fullName
+  }
+  checker {
+    id
+    fullName
+  }
+}

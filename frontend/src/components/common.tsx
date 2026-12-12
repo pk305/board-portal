@@ -92,7 +92,7 @@ const TONES: Record<string, "ok" | "warn" | "crit"> = {
   OPEN: "warn", IN_PROGRESS: "warn", PENDING: "warn", TENTATIVE: "warn", UPCOMING: "warn", AMBER: "warn",
   MEDIUM: "warn", UNDER_REVIEW: "warn", SCHEDULED: "warn", CIRCULATED: "warn", DECLARED: "warn", PROPOSED: "warn",
   FAILED: "crit", OVERDUE: "crit", DECLINED: "crit", RED: "crit", HIGH: "crit", CRITICAL: "crit", RECUSED: "crit",
-  CANCELLED: "crit", RESTRICTED: "crit", EXPIRED: "crit",
+  CANCELLED: "crit", RESTRICTED: "crit", EXPIRED: "crit", REJECTED: "crit",
 };
 
 /** Colour-coded badge for an enum status value (PASSED, OVERDUE, ...). */

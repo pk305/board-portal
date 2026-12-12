@@ -67,10 +67,11 @@ def _figure_meta(fig) -> dict:
 
 def record_figure(fig, user, values: dict, event: str) -> bool:
     """Apply new values. Any change restarts the check (MC-R5). Returns True if it changed."""
-    changed = fig.pk is None or any(getattr(fig, k) != v for k, v in values.items())
+    # A returned figure may be resubmitted unchanged (e.g. after the checker's query was answered).
+    changed = fig._state.adding or fig.rejected_at is not None or any(getattr(fig, k) != v for k, v in values.items())
     if not changed:
         return False
-    previous = {k: str(getattr(fig, k)) for k in values} if fig.pk else None
+    previous = None if fig._state.adding else {k: str(getattr(fig, k)) for k in values}
     was_confirmed = fig.confirmed_at is not None
     for k, v in values.items():
         setattr(fig, k, v)
@@ -244,12 +245,13 @@ def pending_checks_for(user) -> list[dict]:
         if is_figure_checker(user, cap):
             items.append({"kind": "CAPITAL_POSITION", "title": f"Confirm capital position: {cap.entity.short_name or cap.entity.name}, "
                           f"{cap.period_end:%d %b %Y}", "link": "/risk#capital", "waiting_since": cap.recorded_at,
-                          "board_id": None, "entity_id": cap.entity_id})
+                          "board_id": None, "entity_id": cap.entity_id,
+                          "id": cap.pk, "maker_id": cap.recorded_by_id})
     for r in KriReading.objects.filter(pending).exclude(recorded_by=user).select_related("kri__risk__entity"):
         if is_figure_checker(user, r):
             items.append({"kind": "KRI_READING", "title": f"Confirm KRI reading: {r.kri.name}, {r.period_end:%d %b %Y}",
                           "link": "/risk#register", "waiting_since": r.recorded_at, "board_id": None,
-                          "entity_id": r.kri.risk.entity_id})
+                          "entity_id": r.kri.risk.entity_id, "id": r.pk, "maker_id": r.recorded_by_id})
     placements = ReinsurancePlacement.objects.filter(
         approval_proposed_at__isnull=False, board_approved_at__isnull=True, approval_rejected_at__isnull=True,
     ).select_related("approving_resolution")
@@ -258,5 +260,6 @@ def pending_checks_for(user) -> list[dict]:
             items.append({"kind": "PLACEMENT_BOARD_APPROVAL",
                           "title": f"Record board approval: {p.name} ({p.approving_resolution.reference})",
                           "link": "/risk#reinsurance", "waiting_since": p.approval_proposed_at,
-                          "board_id": p.approving_resolution.board_id, "entity_id": p.entity_id})
+                          "board_id": p.approving_resolution.board_id, "entity_id": p.entity_id,
+                          "id": p.pk, "maker_id": p.approval_proposed_by_id})
     return items

@@ -36,9 +36,12 @@ class RegulatoryObligation(TimeStampedModel):
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.UPCOMING)
     submitted_on = models.DateField(null=True, blank=True)
     submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # When it was marked submitted (MC10 check starts; MC-R8 waiting time). submitted_on is the regulator date.
+    submitted_at = models.DateTimeField(null=True, blank=True)
     evidence = models.ForeignKey("documents.Document", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     evidence_note = models.CharField(max_length=500, blank=True, help_text="e.g. regulator portal acknowledgement number")
-    # MC10 / W7 step 5: the company secretary (never the submitter) confirms the evidence.
+    # MC10 / W7 step 5: a company secretary or the Head of Risk and Compliance (never the submitter
+    # or the owner) confirms the evidence.
     # Status stays SUBMITTED; confirmation is recorded alongside it.
     evidence_confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     evidence_confirmed_at = models.DateTimeField(null=True, blank=True)
@@ -137,7 +140,8 @@ class GiftRegisterEntry(TimeStampedModel):
     value = models.DecimalField(max_digits=14, decimal_places=2)
     currency = models.CharField(max_length=3, default="KES")
     date = models.DateField()
-    # MC11: decided by the company secretary, never the recipient. Null = awaiting decision.
+    # MC11: decided by the company secretary (role or Group Company Secretary), never the recipient.
+    # Null = awaiting decision.
     accepted = models.BooleanField(null=True, blank=True, default=None)
     decided_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")

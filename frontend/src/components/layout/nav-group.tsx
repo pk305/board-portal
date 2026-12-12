@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useQuery } from "@apollo/client/react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 
@@ -10,6 +11,7 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -17,6 +19,8 @@ import {
   SidebarMenuSubItem,
   useSidebarActions,
 } from "@/components/ui/sidebar";
+import { ApprovalInboxCountDocument } from "@/features/approvals/data/__generated__/queries.generated";
+import { PASSIVE_REQUEST } from "@/lib/auth/session";
 
 import type { NavGroup as NavGroupType, NavLink } from "./nav-data";
 
@@ -37,6 +41,14 @@ function useHash() {
     () => window.location.hash,
     () => "",
   );
+}
+
+/** Items waiting for the user's approval (W8); polled passively so it never keeps a session alive. */
+function ApprovalsBadge() {
+  const { data } = useQuery(ApprovalInboxCountDocument, { pollInterval: 60_000, context: PASSIVE_REQUEST });
+  const count = data?.approvalInboxCount ?? 0;
+  if (!count) return null;
+  return <SidebarMenuBadge aria-label={`${count} waiting for your approval`}>{count > 99 ? "99+" : count}</SidebarMenuBadge>;
 }
 
 /** Whether `url` (path, optional `?query` and `#hash`) is the page being shown. */
@@ -74,6 +86,7 @@ export function NavGroup({ title, items }: NavGroupType) {
                     <span>{item.title}</span>
                   </Link>
                 </SidebarMenuButton>
+                {item.url === "/approvals" && <ApprovalsBadge />}
               </SidebarMenuItem>
             );
           }

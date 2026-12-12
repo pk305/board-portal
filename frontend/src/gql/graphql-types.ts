@@ -136,6 +136,77 @@ export type AnswerInput = {
   text?: Scalars['String']['input'];
 };
 
+export type ApprovalChange = {
+  __typename?: 'ApprovalChange';
+  label: Scalars['String']['output'];
+  new?: Maybe<Scalars['String']['output']>;
+  old?: Maybe<Scalars['String']['output']>;
+};
+
+export type ApprovalDecisionResult = {
+  __typename?: 'ApprovalDecisionResult';
+  message?: Maybe<Scalars['String']['output']>;
+  /** Shown once to the approving checker (MC1 create user, MC2 password reset); never stored. */
+  oneTimePassword?: Maybe<Scalars['String']['output']>;
+  request: ApprovalRequestType;
+};
+
+export type ApprovalInboxItem = {
+  __typename?: 'ApprovalInboxItem';
+  ageWorkingDays: Scalars['Int']['output'];
+  boardName?: Maybe<Scalars['String']['output']>;
+  escalated: Scalars['Boolean']['output'];
+  key: Scalars['String']['output'];
+  kind: Scalars['String']['output'];
+  link: Scalars['String']['output'];
+  makerName?: Maybe<Scalars['String']['output']>;
+  requestId?: Maybe<Scalars['ID']['output']>;
+  title: Scalars['String']['output'];
+  waitingSince: Scalars['DateTime']['output'];
+};
+
+export type ApprovalRequestType = {
+  __typename?: 'ApprovalRequestType';
+  action: Scalars['String']['output'];
+  actionTitle: Scalars['String']['output'];
+  /** Working days since submission (MC-R8). */
+  ageWorkingDays: Scalars['Int']['output'];
+  boardName?: Maybe<Scalars['String']['output']>;
+  canApprove: Scalars['Boolean']['output'];
+  /** Maker may submit a new version (MC-R5). */
+  canResubmit: Scalars['Boolean']['output'];
+  canWithdraw: Scalars['Boolean']['output'];
+  /** Why the viewer cannot approve, if they cannot. */
+  cannotApproveReason?: Maybe<Scalars['String']['output']>;
+  /** Old and new values side by side (MC-R3). */
+  changes: Array<ApprovalChange>;
+  checker?: Maybe<UserType>;
+  /** People who may check this request now (never the maker). */
+  checkers: Array<UserType>;
+  decidedAt?: Maybe<Scalars['DateTime']['output']>;
+  decisionReason: Scalars['String']['output'];
+  /** What happens on approval, in plain language. */
+  effectNote: Scalars['String']['output'];
+  escalatedAt?: Maybe<Scalars['DateTime']['output']>;
+  escalatedTo?: Maybe<UserType>;
+  id: Scalars['ID']['output'];
+  maker: UserType;
+  previousId?: Maybe<Scalars['ID']['output']>;
+  reason: Scalars['String']['output'];
+  /** True when no one is named for this action and it went to the GCS / Group CEO (MC-R7). */
+  routedToFallback: Scalars['Boolean']['output'];
+  rule: Scalars['String']['output'];
+  status: Scalars['String']['output'];
+  statusLabel: Scalars['String']['output'];
+  submittedAt: Scalars['DateTime']['output'];
+  /** Supporting papers the viewer may open (need-to-know filter applies). */
+  supportingDocuments: Array<DocumentType>;
+  targetId?: Maybe<Scalars['String']['output']>;
+  targetLabel: Scalars['String']['output'];
+  targetType: Scalars['String']['output'];
+  version: Scalars['Int']['output'];
+};
+
 /** Attendance(id, created_at, updated_at, created_by, meeting, user, rsvp, mode, attended, apology_note, is_guest) */
 export type AttendanceType = {
   __typename?: 'AttendanceType';
@@ -216,6 +287,8 @@ export type BoardMembershipType = {
   id: Scalars['UUID']['output'];
   isCurrent: Scalars['Boolean']['output'];
   isVoting: Scalars['Boolean']['output'];
+  /** MC3 changes to this seat awaiting a checker (board secretariat only). */
+  pendingApprovals: Array<PendingApproval>;
   position: EntitiesBoardMembershipPositionEnum;
   regulatorApprovedOn?: Maybe<Scalars['Date']['output']>;
   startDate: Scalars['Date']['output'];
@@ -225,6 +298,8 @@ export type BoardMembershipType = {
 /** A main board or a board committee. */
 export type BoardType = {
   __typename?: 'BoardType';
+  /** Whether the viewer may propose appointments, seat changes and retirements (MC3) */
+  canProposeMemberChanges: Scalars['Boolean']['output'];
   committees: Array<BoardType>;
   entity: EntityType;
   id: Scalars['UUID']['output'];
@@ -238,6 +313,8 @@ export type BoardType = {
   minMeetingsPerYear: Scalars['Int']['output'];
   name: Scalars['String']['output'];
   parentBoard?: Maybe<BoardType>;
+  /** Appointments to this board awaiting a checker (MC3; board secretariat only) */
+  pendingAppointments: Array<PendingApproval>;
   quorumPercent: Scalars['Int']['output'];
 };
 
@@ -261,8 +338,15 @@ export type CapitalInput = {
 export type CapitalPositionType = {
   __typename?: 'CapitalPositionType';
   availableCapital: Scalars['Decimal']['output'];
+  canConfirm: Scalars['Boolean']['output'];
+  canReject: Scalars['Boolean']['output'];
   commentary: Scalars['String']['output'];
   compliant: Scalars['Boolean']['output'];
+  /** DRAFT (awaiting confirmation), REJECTED (returned to the maker) or CONFIRMED */
+  confirmationStatus: Scalars['String']['output'];
+  confirmed: Scalars['Boolean']['output'];
+  confirmedAt?: Maybe<Scalars['DateTime']['output']>;
+  confirmedBy?: Maybe<UserType>;
   currency: Scalars['String']['output'];
   entity: EntityType;
   id: Scalars['UUID']['output'];
@@ -271,6 +355,11 @@ export type CapitalPositionType = {
   minimumRatioPercent: Scalars['Decimal']['output'];
   periodEnd: Scalars['Date']['output'];
   ratioPercent: Scalars['Decimal']['output'];
+  recordedAt: Scalars['DateTime']['output'];
+  recordedBy?: Maybe<UserType>;
+  rejectedAt?: Maybe<Scalars['DateTime']['output']>;
+  rejectedBy?: Maybe<UserType>;
+  rejectionReason: Scalars['String']['output'];
   /** Regulatory requirement */
   requiredCapital: Scalars['Decimal']['output'];
 };
@@ -431,6 +520,12 @@ export type DashboardStats = {
   upcomingMeetings: Scalars['Int']['output'];
 };
 
+export type DesignationOption = {
+  __typename?: 'DesignationOption';
+  label: Scalars['String']['output'];
+  value: Scalars['String']['output'];
+};
+
 /** Who opened/downloaded what - read receipts for the secretary (A.8.15). */
 export type DocumentAccessLogType = {
   __typename?: 'DocumentAccessLogType';
@@ -463,15 +558,24 @@ export type DocumentType = {
   allowDownload: Scalars['Boolean']['output'];
   author?: Maybe<UserType>;
   boardId?: Maybe<Scalars['ID']['output']>;
+  boardName?: Maybe<Scalars['String']['output']>;
   canDownload: Scalars['Boolean']['output'];
+  /** Records controls (archive, place a legal hold, request its removal). */
+  canManageRecord: Scalars['Boolean']['output'];
+  /** MC6 maker: may the viewer put this record forward for disposal. */
+  canSubmitDisposal: Scalars['Boolean']['output'];
   classification: DocumentsDocumentClassificationEnum;
   createdAt: Scalars['DateTime']['output'];
   currentVersion?: Maybe<DocumentVersionType>;
   description: Scalars['String']['output'];
+  /** MC6 request awaiting Group Legal, shown to the record's managers. */
+  disposalApproval?: Maybe<PendingApproval>;
   disposalApprovedAt?: Maybe<Scalars['DateTime']['output']>;
   docType: DocumentsDocumentDocTypeEnum;
   id: Scalars['UUID']['output'];
   legalHold: Scalars['Boolean']['output'];
+  /** MC7 request awaiting Group Legal, shown to the record's managers. */
+  legalHoldRemovalApproval?: Maybe<PendingApproval>;
   meetingId?: Maybe<Scalars['ID']['output']>;
   readByMe: Scalars['Boolean']['output'];
   /** Empty = retain permanently */
@@ -751,12 +855,25 @@ export type HeatmapCell = {
   likelihood: Scalars['Int']['output'];
 };
 
-/** KriReading(id, kri, period_end, value, commentary, recorded_at) */
+/** KriReading(id, recorded_by, recorded_at, confirmed_by, confirmed_at, rejected_by, rejected_at, rejection_reason, kri, period_end, value, commentary) */
 export type KriReadingType = {
   __typename?: 'KriReadingType';
+  canConfirm: Scalars['Boolean']['output'];
+  canReject: Scalars['Boolean']['output'];
   commentary: Scalars['String']['output'];
+  /** DRAFT (awaiting confirmation), REJECTED (returned to the maker) or CONFIRMED */
+  confirmationStatus: Scalars['String']['output'];
+  confirmed: Scalars['Boolean']['output'];
+  confirmedAt?: Maybe<Scalars['DateTime']['output']>;
+  confirmedBy?: Maybe<UserType>;
   id: Scalars['ID']['output'];
   periodEnd: Scalars['Date']['output'];
+  rag: Scalars['String']['output'];
+  recordedAt: Scalars['DateTime']['output'];
+  recordedBy?: Maybe<UserType>;
+  rejectedAt?: Maybe<Scalars['DateTime']['output']>;
+  rejectedBy?: Maybe<UserType>;
+  rejectionReason: Scalars['String']['output'];
   value: Scalars['Decimal']['output'];
 };
 
@@ -766,6 +883,9 @@ export type KriType = {
   amberThreshold: Scalars['Decimal']['output'];
   direction: RiskKeyRiskIndicatorDirectionEnum;
   id: Scalars['UUID']['output'];
+  /** MC13: whether the latest reading is confirmed; null when there is none */
+  latestConfirmed?: Maybe<Scalars['Boolean']['output']>;
+  /** RAG of the latest reading, draft or confirmed (see latestConfirmed) */
   latestRag?: Maybe<Scalars['String']['output']>;
   /** e.g. Capital headroom, Client money reconciliation breaks */
   name: Scalars['String']['output'];
@@ -829,7 +949,7 @@ export type MeetingType = {
   board: BoardType;
   /** Whether the current user holds the chair or secretary seat on this board */
   canManage: Scalars['Boolean']['output'];
-  /** Whether the pack can be published now (meeting is scheduled) */
+  /** Whether the viewer may submit the pack for the chair's approval (MC8): the meeting is scheduled and no publication request is pending */
   canPublishPack: Scalars['Boolean']['output'];
   classification: MeetingsMeetingClassificationEnum;
   endsAt: Scalars['DateTime']['output'];
@@ -844,6 +964,8 @@ export type MeetingType = {
   myRsvp?: Maybe<Scalars['String']['output']>;
   /** Statuses the current user may set with updateMeeting (W2) */
   nextStatuses: Array<Scalars['String']['output']>;
+  /** The pack's publication request awaiting the chair's approval (MC8) */
+  packApproval?: Maybe<PendingApproval>;
   /** Publishing now would be inside the pack notice period (objective O2) */
   packPublicationLate: Scalars['Boolean']['output'];
   packPublishedAt?: Maybe<Scalars['DateTime']['output']>;
@@ -993,8 +1115,12 @@ export type MinutesType = {
   /** Who saved the current text (maker, rule MC5) */
   draftedBy?: Maybe<UserType>;
   id: Scalars['UUID']['output'];
+  /** MC-R7: no current chair may approve these circulated minutes (the chair wrote them, or there is no chair), so the approval must be routed */
+  needsEscalatedApproval: Scalars['Boolean']['output'];
   /** Statuses the current user may move the minutes to (W6) */
   nextStatuses: Array<Scalars['String']['output']>;
+  /** MC5 approval routed to the Group Company Secretary, awaiting a checker */
+  pendingApproval?: Maybe<PendingApproval>;
   status: MeetingsMinutesStatusEnum;
   updatedAt: Scalars['DateTime']['output'];
   version: Scalars['Int']['output'];
@@ -1016,17 +1142,25 @@ export type Mutation = {
   acceptPrivacyNotice: UserType;
   addAnnotation: AnnotationType;
   addDocumentVersion: DocumentType;
-  appointMember: BoardMembershipType;
-  approveDocumentDisposal: Scalars['Boolean']['output'];
+  /** Submit an appointment for approval (MC3). Returns the pending request. */
+  appointMember: ApprovalRequestType;
+  approvePlacement: ReinsurancePlacementType;
+  approvePolicy: PolicyType;
+  approveRequest: ApprovalDecisionResult;
   archiveDocument: Scalars['Boolean']['output'];
   attestPolicy: PolicyType;
   beginMfaEnrolmentWithChallenge: MfaEnrolment;
   castVote: VoteType;
+  /** Submit a change of position or voting right for approval (MC3). */
+  changeMembership: ApprovalRequestType;
   changePassword: OperationResult;
-  changeUserRole: UserType;
+  /** Submit a role change for approval (MC1). */
+  changeUserRole: ApprovalRequestType;
   closeVoting: ResolutionType;
   /** Set a new password after signing in with a one-time password (M01-R7). */
   completePasswordChange: AuthPayload;
+  confirmCapitalPosition: CapitalPositionType;
+  confirmKriReading: KriReadingType;
   confirmObligationEvidence: RegulatoryObligationType;
   createActionItem: ActionItemType;
   createBoard: BoardType;
@@ -1037,21 +1171,34 @@ export type Mutation = {
   createMeeting: MeetingType;
   createObligation: RegulatoryObligationType;
   createResolution: ResolutionType;
-  createUser: UserCredentialResult;
+  /** Submit a new user for approval (MC1). */
+  createUser: ApprovalRequestType;
+  /** Deactivate an account immediately (removing access is not held for approval, A.5.18). Reactivation is MC2. */
+  deactivateUser: UserType;
   decideGift: GiftRegisterEntryType;
   declareConflict: ConflictDeclarationType;
   deleteAgendaItem: Scalars['Boolean']['output'];
   deleteAnnotation: Scalars['Boolean']['output'];
   documentLink: DownloadLink;
-  endMembership: BoardMembershipType;
+  /** Submit ending a checker designation for approval. */
+  endDesignation: ApprovalRequestType;
+  /** Submit a retirement (end of term) for approval (MC3). */
+  endMembership: ApprovalRequestType;
+  /** Submit granting a checker designation for approval. */
+  grantDesignation: ApprovalRequestType;
   login: AuthPayload;
   /** Sign out this device: revokes the session the refresh token belongs to. */
   logout: OperationResult;
   logoutEverywhere: OperationResult;
   markNotificationsRead: Scalars['Int']['output'];
   markObligationSubmitted: RegulatoryObligationType;
+  /** Open voting. MC9: a chair or secretary who did not draft the resolution opens it now; the drafter's call submits the opening for approval (reason required) and returns the resolution still in draft, with pendingApproval set. */
   openVoting: ResolutionType;
+  proposePlacementApproval: ReinsurancePlacementType;
+  proposePolicyApproval: PolicyType;
   publishBoardPack: MeetingType;
+  /** Submit reactivating an account for approval (MC2). */
+  reactivateUser: ApprovalRequestType;
   /** Verify the whole audit chain now and store the result. */
   recheckAuditChain: AuditChainStatus;
   recordAttendance: MeetingType;
@@ -1060,11 +1207,21 @@ export type Mutation = {
   recordKri: KriType;
   recordTraining: TrainingRecordType;
   refreshToken: AuthPayload;
+  rejectCapitalPosition: CapitalPositionType;
+  rejectKriReading: KriReadingType;
+  rejectPlacementApproval: ReinsurancePlacementType;
+  rejectPolicyApproval: PolicyType;
+  rejectRequest: ApprovalRequestType;
+  rejectTraining: TrainingRecordType;
   reorderAgenda: Array<AgendaItemType>;
+  requestLegalHoldRemoval: DocumentType;
   requestUploadUrl: UploadTicket;
-  resetUserMfa: OperationResult;
-  /** Issue a one-time password (shown once) that must be changed at next sign-in (M01-R7). */
-  resetUserPassword: UserCredentialResult;
+  /** Submit an MFA reset for approval (MC2). */
+  resetUserMfa: ApprovalRequestType;
+  /** Submit a password reset for approval (MC2). The one-time password is shown to the checker on approval. */
+  resetUserPassword: ApprovalRequestType;
+  /** Maker submits a new version; approval starts again (MC-R5). */
+  resubmitRequest: ApprovalRequestType;
   reviewConflict: ConflictDeclarationType;
   rsvp: AttendanceType;
   saveListOption: ListOptionType;
@@ -1074,19 +1231,24 @@ export type Mutation = {
   setEvaluationStatus: EvaluationCycleType;
   setLegalHold: DocumentType;
   setMinutesStatus: MinutesType;
-  setUserActive: UserType;
+  submitDocumentDisposal: DocumentType;
   submitEvaluation: EvaluationCycleType;
-  /** Clear a sign-in lockout (M01-R2). */
-  unlockUser: UserType;
+  submitMinutesForApproval: MinutesType;
+  /** Submit clearing a sign-in lockout for approval (MC2, M01-R2). */
+  unlockUser: ApprovalRequestType;
   updateActionItem: ActionItemType;
   updateEvaluation: EvaluationCycleType;
   updateMeeting: MeetingType;
   updateProfile: UserType;
   updateSystemSettings: SystemSettingsType;
+  updateTraining: TrainingRecordType;
   upsertAgendaItem: AgendaItemType;
   upsertPlacement: ReinsurancePlacementType;
   upsertRisk: RiskType;
   verifyMfa: AuthPayload;
+  verifyTraining: TrainingRecordType;
+  withdrawRequest: ApprovalRequestType;
+  /** Withdraw. MC9: the drafter's call submits the withdrawal for approval instead. */
   withdrawResolution: ResolutionType;
 };
 
@@ -1112,14 +1274,27 @@ export type MutationAddDocumentVersionArgs = {
 export type MutationAppointMemberArgs = {
   appointmentReference?: Scalars['String']['input'];
   boardId: Scalars['ID']['input'];
+  endDate?: InputMaybe<Scalars['Date']['input']>;
   isVoting?: Scalars['Boolean']['input'];
   position?: Scalars['String']['input'];
+  reason: Scalars['String']['input'];
   startDate?: InputMaybe<Scalars['Date']['input']>;
   userId: Scalars['ID']['input'];
 };
 
 
-export type MutationApproveDocumentDisposalArgs = {
+export type MutationApprovePlacementArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type MutationApprovePolicyArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type MutationApproveRequestArgs = {
+  comment?: Scalars['String']['input'];
   id: Scalars['ID']['input'];
 };
 
@@ -1146,6 +1321,15 @@ export type MutationCastVoteArgs = {
 };
 
 
+export type MutationChangeMembershipArgs = {
+  effectiveDate?: InputMaybe<Scalars['Date']['input']>;
+  isVoting?: InputMaybe<Scalars['Boolean']['input']>;
+  membershipId: Scalars['ID']['input'];
+  position?: InputMaybe<Scalars['String']['input']>;
+  reason: Scalars['String']['input'];
+};
+
+
 export type MutationChangePasswordArgs = {
   currentPassword: Scalars['String']['input'];
   newPassword: Scalars['String']['input'];
@@ -1153,6 +1337,7 @@ export type MutationChangePasswordArgs = {
 
 
 export type MutationChangeUserRoleArgs = {
+  reason: Scalars['String']['input'];
   role: Scalars['String']['input'];
   userId: Scalars['ID']['input'];
 };
@@ -1167,6 +1352,16 @@ export type MutationCloseVotingArgs = {
 export type MutationCompletePasswordChangeArgs = {
   newPassword: Scalars['String']['input'];
   passwordChangeToken: Scalars['String']['input'];
+};
+
+
+export type MutationConfirmCapitalPositionArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type MutationConfirmKriReadingArgs = {
+  id: Scalars['ID']['input'];
 };
 
 
@@ -1231,6 +1426,13 @@ export type MutationCreateResolutionArgs = {
 
 export type MutationCreateUserArgs = {
   data: CreateUserInput;
+  reason: Scalars['String']['input'];
+};
+
+
+export type MutationDeactivateUserArgs = {
+  reason: Scalars['String']['input'];
+  userId: Scalars['ID']['input'];
 };
 
 
@@ -1262,9 +1464,24 @@ export type MutationDocumentLinkArgs = {
 };
 
 
+export type MutationEndDesignationArgs = {
+  code: Scalars['String']['input'];
+  reason: Scalars['String']['input'];
+  userId: Scalars['ID']['input'];
+};
+
+
 export type MutationEndMembershipArgs = {
   endDate?: InputMaybe<Scalars['Date']['input']>;
   membershipId: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
+};
+
+
+export type MutationGrantDesignationArgs = {
+  code: Scalars['String']['input'];
+  reason: Scalars['String']['input'];
+  userId: Scalars['ID']['input'];
 };
 
 
@@ -1295,12 +1512,32 @@ export type MutationMarkObligationSubmittedArgs = {
 export type MutationOpenVotingArgs = {
   closesAt?: InputMaybe<Scalars['DateTime']['input']>;
   id: Scalars['ID']['input'];
+  reason?: Scalars['String']['input'];
+};
+
+
+export type MutationProposePlacementApprovalArgs = {
+  id: Scalars['ID']['input'];
+  resolutionReference: Scalars['String']['input'];
+};
+
+
+export type MutationProposePolicyApprovalArgs = {
+  id: Scalars['ID']['input'];
+  resolutionReference: Scalars['String']['input'];
 };
 
 
 export type MutationPublishBoardPackArgs = {
+  lateReason?: InputMaybe<Scalars['String']['input']>;
   meetingId: Scalars['ID']['input'];
   reason?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type MutationReactivateUserArgs = {
+  reason: Scalars['String']['input'];
+  userId: Scalars['ID']['input'];
 };
 
 
@@ -1338,9 +1575,51 @@ export type MutationRefreshTokenArgs = {
 };
 
 
+export type MutationRejectCapitalPositionArgs = {
+  id: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
+};
+
+
+export type MutationRejectKriReadingArgs = {
+  id: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
+};
+
+
+export type MutationRejectPlacementApprovalArgs = {
+  id: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
+};
+
+
+export type MutationRejectPolicyApprovalArgs = {
+  id: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
+};
+
+
+export type MutationRejectRequestArgs = {
+  id: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
+};
+
+
+export type MutationRejectTrainingArgs = {
+  id: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
+};
+
+
 export type MutationReorderAgendaArgs = {
   meetingId: Scalars['ID']['input'];
   orderedIds: Array<Scalars['ID']['input']>;
+};
+
+
+export type MutationRequestLegalHoldRemovalArgs = {
+  id: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
 };
 
 
@@ -1352,12 +1631,20 @@ export type MutationRequestUploadUrlArgs = {
 
 
 export type MutationResetUserMfaArgs = {
+  reason: Scalars['String']['input'];
   userId: Scalars['ID']['input'];
 };
 
 
 export type MutationResetUserPasswordArgs = {
+  reason: Scalars['String']['input'];
   userId: Scalars['ID']['input'];
+};
+
+
+export type MutationResubmitRequestArgs = {
+  id: Scalars['ID']['input'];
+  reason?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -1409,9 +1696,9 @@ export type MutationSetMinutesStatusArgs = {
 };
 
 
-export type MutationSetUserActiveArgs = {
-  active: Scalars['Boolean']['input'];
-  userId: Scalars['ID']['input'];
+export type MutationSubmitDocumentDisposalArgs = {
+  id: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
 };
 
 
@@ -1421,7 +1708,14 @@ export type MutationSubmitEvaluationArgs = {
 };
 
 
+export type MutationSubmitMinutesForApprovalArgs = {
+  meetingId: Scalars['ID']['input'];
+  reason: Scalars['String']['input'];
+};
+
+
 export type MutationUnlockUserArgs = {
+  reason: Scalars['String']['input'];
   userId: Scalars['ID']['input'];
 };
 
@@ -1459,6 +1753,12 @@ export type MutationUpdateSystemSettingsArgs = {
 };
 
 
+export type MutationUpdateTrainingArgs = {
+  data: TrainingInput;
+  id: Scalars['ID']['input'];
+};
+
+
 export type MutationUpsertAgendaItemArgs = {
   data: AgendaItemInput;
   id?: InputMaybe<Scalars['ID']['input']>;
@@ -1480,6 +1780,17 @@ export type MutationUpsertRiskArgs = {
 export type MutationVerifyMfaArgs = {
   code: Scalars['String']['input'];
   mfaToken: Scalars['String']['input'];
+};
+
+
+export type MutationVerifyTrainingArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type MutationWithdrawRequestArgs = {
+  id: Scalars['ID']['input'];
+  reason?: Scalars['String']['input'];
 };
 
 
@@ -1509,6 +1820,8 @@ export type NotificationType = {
 export enum NotificationsNotificationKindEnum {
   /** Action Item */
   ActionItem = 'ACTION_ITEM',
+  /** Approval */
+  Approval = 'APPROVAL',
   /** Board Pack */
   BoardPack = 'BOARD_PACK',
   /** Compliance */
@@ -1552,6 +1865,18 @@ export type PageInfo = {
   total: Scalars['Int']['output'];
 };
 
+/** A change to this record that is awaiting a checker (MC-R2). */
+export type PendingApproval = {
+  __typename?: 'PendingApproval';
+  action: Scalars['String']['output'];
+  actionTitle: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  makerName: Scalars['String']['output'];
+  rule: Scalars['String']['output'];
+  submittedAt: Scalars['DateTime']['output'];
+  summary: Scalars['String']['output'];
+};
+
 export type PlacementInput = {
   client: Scalars['String']['input'];
   currency?: Scalars['String']['input'];
@@ -1569,11 +1894,28 @@ export type PlacementInput = {
   retention?: InputMaybe<Scalars['Decimal']['input']>;
 };
 
-/** Board-approved policy register with review cycle. */
+/**
+ * Board-approved policy register with review cycle.
+ *
+ * MC14: the APPROVED status is set only by the company secretary against a passed resolution.
+ */
 export type PolicyType = {
   __typename?: 'PolicyType';
+  approvalProposedAt?: Maybe<Scalars['DateTime']['output']>;
+  approvalProposedBy?: Maybe<UserType>;
+  approvalRejectedAt?: Maybe<Scalars['DateTime']['output']>;
+  approvalRejectedBy?: Maybe<UserType>;
+  approvalRejectionReason: Scalars['String']['output'];
   approvedOn?: Maybe<Scalars['Date']['output']>;
+  approvingResolutionReference?: Maybe<Scalars['String']['output']>;
   attestedByMe: Scalars['Boolean']['output'];
+  /** MC14: NONE, AWAITING_APPROVAL, RETURNED or APPROVED */
+  boardApprovalStatus: Scalars['String']['output'];
+  boardApprovedAt?: Maybe<Scalars['DateTime']['output']>;
+  boardApprovedBy?: Maybe<UserType>;
+  canApprove: Scalars['Boolean']['output'];
+  canProposeApproval: Scalars['Boolean']['output'];
+  canRejectApproval: Scalars['Boolean']['output'];
   /** e.g. POL-RSK-001 */
   code: Scalars['String']['output'];
   documentId?: Maybe<Scalars['ID']['output']>;
@@ -1591,6 +1933,11 @@ export type Query = {
   __typename?: 'Query';
   actionItems: Array<ActionItemType>;
   annotations: Array<AnnotationType>;
+  /** Items waiting for the viewer's decision: approval requests and native workflows. */
+  approvalInbox: Array<ApprovalInboxItem>;
+  /** Number of items in approvalInbox (nav badge). */
+  approvalInboxCount: Scalars['Int']['output'];
+  approvalRequest: ApprovalRequestType;
   /** Result of the last full verification (nightly at 02:00, M10-R3, or recheckAuditChain). */
   auditChainStatus: AuditChainStatus;
   auditLogs: AuditLogPage;
@@ -1599,6 +1946,8 @@ export type Query = {
   complianceSummary: ComplianceSummary;
   conflictDeclarations: Array<ConflictDeclarationType>;
   dashboardStats: DashboardStats;
+  /** Maker-checker designations (codes and labels). */
+  designationOptions: Array<DesignationOption>;
   document: DocumentType;
   documentAccessLog: Array<DocumentAccessLogType>;
   documentReadStatus: Array<ReadStatus>;
@@ -1607,15 +1956,19 @@ export type Query = {
   entities: Array<EntityType>;
   evaluationCycles: Array<EvaluationCycleType>;
   evaluationResults: Array<QuestionResult>;
+  filingsToConfirm: Array<RegulatoryObligationType>;
   fitAndProper: Array<FitAndProperType>;
   folders: Array<FolderType>;
   giftRegister: Array<GiftRegisterEntryType>;
+  giftsToDecide: Array<GiftRegisterEntryType>;
   listOptions: Array<ListOptionType>;
   loginEvents: Array<LoginEventType>;
   me: UserType;
   meeting: MeetingType;
   meetings: Array<MeetingType>;
   myActionItems: Array<ActionItemType>;
+  /** Requests the viewer submitted (as maker). */
+  myApprovalRequests: Array<ApprovalRequestType>;
   myBoards: Array<BoardType>;
   notificationPreferences: NotificationPreferences;
   notifications: Array<NotificationType>;
@@ -1629,6 +1982,7 @@ export type Query = {
   risks: Array<RiskType>;
   systemSettings: SystemSettingsType;
   trainingRecords: Array<TrainingRecordType>;
+  trainingToVerify: Array<TrainingRecordType>;
   unreadNotificationCount: Scalars['Int']['output'];
   /** Administrators: every user. Others: people who share a current board seat with them. */
   users: Array<UserType>;
@@ -1643,6 +1997,11 @@ export type QueryActionItemsArgs = {
 
 export type QueryAnnotationsArgs = {
   versionId: Scalars['ID']['input'];
+};
+
+
+export type QueryApprovalRequestArgs = {
+  id: Scalars['ID']['input'];
 };
 
 
@@ -1744,6 +2103,12 @@ export type QueryMeetingsArgs = {
 
 export type QueryMyActionItemsArgs = {
   includeDone?: Scalars['Boolean']['input'];
+};
+
+
+export type QueryMyApprovalRequestsArgs = {
+  limit?: Scalars['Int']['input'];
+  status?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -1852,6 +2217,7 @@ export type RegulatoryObligationType = {
   /** e.g. IRA, CMA, CBK, RBA, ODPC, KRA */
   regulator: Scalars['String']['output'];
   status: ComplianceRegulatoryObligationStatusEnum;
+  submittedAt?: Maybe<Scalars['DateTime']['output']>;
   submittedBy?: Maybe<UserType>;
   submittedOn?: Maybe<Scalars['Date']['output']>;
   title: Scalars['String']['output'];
@@ -1860,6 +2226,19 @@ export type RegulatoryObligationType = {
 /** A reinsurance placement arranged for a client by the reinsurance broker (M07). */
 export type ReinsurancePlacementType = {
   __typename?: 'ReinsurancePlacementType';
+  approvalProposedAt?: Maybe<Scalars['DateTime']['output']>;
+  approvalProposedBy?: Maybe<UserType>;
+  approvalRejectedAt?: Maybe<Scalars['DateTime']['output']>;
+  approvalRejectedBy?: Maybe<UserType>;
+  approvalRejectionReason: Scalars['String']['output'];
+  approvingResolutionReference?: Maybe<Scalars['String']['output']>;
+  /** MC14: NONE, AWAITING_APPROVAL, RETURNED or APPROVED */
+  boardApprovalStatus: Scalars['String']['output'];
+  boardApprovedAt?: Maybe<Scalars['DateTime']['output']>;
+  boardApprovedBy?: Maybe<UserType>;
+  canApprove: Scalars['Boolean']['output'];
+  canProposeApproval: Scalars['Boolean']['output'];
+  canRejectApproval: Scalars['Boolean']['output'];
   /** The insurer or company the placement is arranged for */
   client: Scalars['String']['output'];
   currency: Scalars['String']['output'];
@@ -1920,10 +2299,14 @@ export type ResolutionType = {
   meetingQuorumConfirmed?: Maybe<Scalars['Boolean']['output']>;
   method: ResolutionsResolutionMethodEnum;
   myVote?: Maybe<VoteType>;
-  /** Why the current user cannot open voting; null when they can. */
+  /** MC9: opening or withdrawing by this user needs a checker (they drafted it). */
+  needsApproval: Scalars['Boolean']['output'];
+  /** Why the current user can neither open voting nor submit the opening for approval; null when they can (the drafter submits, MC9). */
   openBlockedReason?: Maybe<Scalars['String']['output']>;
   opensAt?: Maybe<Scalars['DateTime']['output']>;
   outcomeNote: Scalars['String']['output'];
+  /** An MC9 request (open voting or withdraw) awaiting a checker; managers only. */
+  pendingApproval?: Maybe<PendingApproval>;
   /** e.g. RES/BRD/2026/014 */
   reference: Scalars['String']['output'];
   resolutionType: ResolutionsResolutionResolutionTypeEnum;
@@ -2186,15 +2569,26 @@ export type TrainingInput = {
 /** Director development / CPD hours (governance codes require ongoing training). */
 export type TrainingRecordType = {
   __typename?: 'TrainingRecordType';
+  canEdit: Scalars['Boolean']['output'];
+  canReject: Scalars['Boolean']['output'];
+  canVerify: Scalars['Boolean']['output'];
   completedOn: Scalars['Date']['output'];
   hours: Scalars['Decimal']['output'];
   id: Scalars['UUID']['output'];
   provider: Scalars['String']['output'];
+  rejectedAt?: Maybe<Scalars['DateTime']['output']>;
+  rejectedBy?: Maybe<UserType>;
+  rejectionReason: Scalars['String']['output'];
+  submittedAt: Scalars['DateTime']['output'];
   title: Scalars['String']['output'];
   /** e.g. IFRS 17, cyber, AML/CFT, ESG */
   topic: Scalars['String']['output'];
   user: UserType;
+  /** MC12: PENDING, REJECTED (returned to the director) or VERIFIED */
+  verificationStatus: Scalars['String']['output'];
   verified: Scalars['Boolean']['output'];
+  verifiedAt?: Maybe<Scalars['DateTime']['output']>;
+  verifiedBy?: Maybe<UserType>;
 };
 
 export type UpdateProfileInput = {
@@ -2227,16 +2621,14 @@ export type UploadTicket = {
   uploadUrl: Scalars['String']['output'];
 };
 
-export type UserCredentialResult = {
-  __typename?: 'UserCredentialResult';
-  oneTimePassword: Scalars['String']['output'];
-  user: UserType;
-};
-
 /** Portal user: directors, company secretariat, executives, auditors. */
 export type UserType = {
   __typename?: 'UserType';
   dateJoined: Scalars['DateTime']['output'];
+  /** Designation labels, e.g. 'Group CEO'. */
+  designationLabels: Array<Scalars['String']['output']>;
+  /** Current maker-checker designations (codes, see designationOptions). */
+  designations: Array<Scalars['String']['output']>;
   directorType: AccountsUserDirectorTypeEnum;
   email: Scalars['String']['output'];
   firstName: Scalars['String']['output'];
@@ -2254,6 +2646,8 @@ export type UserType = {
   mustChangePassword: Scalars['Boolean']['output'];
   /** ISO 3166-1 alpha-2 */
   nationality: Scalars['String']['output'];
+  /** Changes to this account awaiting approval (MC-R2). Administrators only. */
+  pendingApprovals: Array<PendingApproval>;
   /** Visible to the user and administrators; empty for others. */
   phone: Scalars['String']['output'];
   /** Visible to the user and administrators. */

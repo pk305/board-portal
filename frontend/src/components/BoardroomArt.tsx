@@ -56,13 +56,6 @@ export function BoardroomArt({ className }: { className?: string }) {
       <path d="M408 372c0-50 26-80 66-80s66 30 66 80z" fill="url(#ba-dk)" />
       <circle cx="474" cy="250" r="31" fill="url(#ba-dk)" />
 
-      {/* accents */}
-      <g fill="#D11F3E">
-        <circle cx="230" cy="70" r="3.5" />
-        <circle cx="400" cy="100" r="2.5" opacity=".7" />
-        <circle cx="560" cy="250" r="2.5" />
-      </g>
-      <path d="M60 180v12M54 186h12" stroke="#444" strokeWidth="1.6" />
     </svg>
   );
 }

@@ -12,10 +12,10 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 const ICONS = [
-  "add_comment", "assignment_turned_in", "calendar_add_on", "calendar_month", "check", "check_box", "check_circle",
+  "add_comment", "approval", "assignment_turned_in", "calendar_add_on", "calendar_month", "check", "check_box", "check_circle",
   "checklist", "chevron_right", "circle-fill", "close", "dashboard", "description", "dock_to_left", "download",
   "error", "gpp_maybe", "group", "how_to_vote", "info", "keyboard_arrow_down", "keyboard_arrow_up", "location_on",
-  "lock", "logout", "notifications", "person", "progress_activity", "receipt_long", "refresh", "report", "search",
+  "lock", "logout", "notifications", "pending_actions", "person", "progress_activity", "receipt_long", "refresh", "report", "search",
   "send", "settings", "speed", "star", "unfold_more", "upload", "verified_user", "videocam", "warning",
 ];
 

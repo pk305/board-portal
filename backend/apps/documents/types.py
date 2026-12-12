@@ -5,6 +5,7 @@ import strawberry_django
 from strawberry import auto
 
 from apps.accounts.types import UserType
+from apps.approvals.pending import PendingApproval, pending_approval_for
 
 from .models import Annotation, Document, DocumentAccessLog, DocumentVersion, Folder
 
@@ -63,6 +64,39 @@ class DocumentType:
     @strawberry_django.field
     def read_by_me(self, root: Document, info: strawberry.Info) -> bool:
         return root.access_logs.filter(user=info.context.request.user).exists()
+
+    @strawberry_django.field(only=["board_id"])
+    def board_name(self, root: Document) -> str | None:
+        return root.board.name if root.board_id else None
+
+    @strawberry_django.field(description="Records controls (archive, place a legal hold, request its removal).")
+    def can_manage_record(self, root: Document, info: strawberry.Info) -> bool:
+        from .services import can_manage_record
+
+        return can_manage_record(info.context.request.user, root)
+
+    @strawberry_django.field(description="MC6 maker: may the viewer put this record forward for disposal.")
+    def can_submit_disposal(self, root: Document, info: strawberry.Info) -> bool:
+        from .services import can_submit_disposal
+
+        return can_submit_disposal(info.context.request.user, root)
+
+    @strawberry_django.field(description="MC6 request awaiting Group Legal, shown to the record's managers.")
+    def disposal_approval(self, root: Document, info: strawberry.Info) -> PendingApproval | None:
+        return _pending_for_managers(root, info, "MC6_DISPOSE_RECORD")
+
+    @strawberry_django.field(description="MC7 request awaiting Group Legal, shown to the record's managers.")
+    def legal_hold_removal_approval(self, root: Document, info: strawberry.Info) -> PendingApproval | None:
+        return _pending_for_managers(root, info, "MC7_REMOVE_LEGAL_HOLD")
+
+
+def _pending_for_managers(doc: Document, info: strawberry.Info, code: str) -> PendingApproval | None:
+    from .services import can_manage_record, can_submit_disposal
+
+    user = info.context.request.user
+    if not (can_manage_record(user, doc) or can_submit_disposal(user, doc)):
+        return None
+    return pending_approval_for(doc, code)
 
 
 @strawberry_django.type(Folder)

@@ -1,9 +1,13 @@
-"""Business rules for meetings (M03, W2) and minutes (M05, W6) shared by the API and its types."""
+"""Business rules for meetings (M03, W2) and minutes (M05, W6) shared by the API, its types and
+the maker-checker actions MC5 and MC8 (approval_actions.py)."""
+import hashlib
 from datetime import timedelta
 
+from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
+from apps.audit.services import log_event
 from apps.core.models import SystemSettings
 from apps.entities.access import can_manage_board, voting_members
 from apps.entities.models import BoardMembership
@@ -66,6 +70,59 @@ def pack_publication_is_late(meeting: Meeting, settings: SystemSettings | None =
     return meeting.starts_at - now < timedelta(days=settings.pack_notice_days)
 
 
+def pack_publication_error(meeting: Meeting, late_reason: str = "", settings: SystemSettings | None = None,
+                           now=None) -> str | None:
+    """Why the pack cannot be published now (M04-R2, W2, objective O2 / decision WD2), or None.
+
+    Checked when the secretary submits the pack (MC8) and again when the chair approves it,
+    because the meeting may have moved into the notice period meanwhile."""
+    settings = settings or SystemSettings.load()
+    if not meeting.can_move_to(Meeting.Status.PACK_PUBLISHED):
+        return ("Schedule the meeting before publishing its pack." if meeting.status == Meeting.Status.DRAFT
+                else f"The pack cannot be published while the meeting is {Meeting.Status(meeting.status).label.lower()}.")
+    if not meeting.agenda_items.exists():
+        return "Add at least one agenda item before publishing the pack."
+    if pack_publication_is_late(meeting, settings, now):
+        if settings.late_pack_policy == SystemSettings.LatePackPolicy.BLOCK:
+            return (f"Board packs must be published at least {settings.pack_notice_days} days "
+                    "before the meeting. Reschedule the meeting or ask the Group Company Secretary.")
+        if not (late_reason or "").strip():
+            return (f"The meeting is less than {settings.pack_notice_days} days away. "
+                    "Give the reason for publishing the pack late.")
+    return None
+
+
+def meeting_papers(meeting: Meeting) -> QuerySet:
+    """The papers in the pack: live documents filed against the meeting or one of its agenda items."""
+    from apps.documents.models import Document
+
+    return Document.objects.alive().filter(Q(meeting=meeting) | Q(agenda_item__meeting=meeting)).distinct()
+
+
+def publish_pack(meeting: Meeting, actor, late_reason: str = "", audit: dict | None = None) -> Meeting:
+    """Release the papers to members (W3 steps 4-5). Raises ValidationFailed if the rules are not met."""
+    from apps.core.errors import ValidationFailed
+    from apps.notifications.services import notify_board
+
+    settings = SystemSettings.load()
+    late_reason = (late_reason or "").strip()
+    if error := pack_publication_error(meeting, late_reason, settings):
+        raise ValidationFailed(error)
+    late = pack_publication_is_late(meeting, settings)
+    meeting.status = Meeting.Status.PACK_PUBLISHED
+    meeting.pack_published_at = timezone.now()
+    meeting.late_publication_reason = late_reason if late else ""
+    meeting.save(update_fields=["status", "pack_published_at", "late_publication_reason", "updated_at"])
+    log_event("BOARD_PACK_PUBLISHED", actor=actor, obj=meeting, metadata={
+        "late": late, "notice_days": settings.pack_notice_days, **({"reason": late_reason} if late else {}),
+        **(audit or {}),
+    })
+    notify_board(meeting.board, "BOARD_PACK", f"Board pack available: {meeting.title}",
+                 f"Papers for the meeting on {timezone.localtime(meeting.starts_at):%d %B %Y} are ready.",
+                 f"/meetings/{meeting.id}")
+    return meeting
+
+
 # ---- Minutes (M05, W6) --------------------------------------------------------
 
 def minutes_drafter_ids(minutes: Minutes) -> set:
@@ -94,6 +151,43 @@ def minutes_transition_error(user, minutes: Minutes, status: str) -> str | None:
         if meeting.status != Meeting.Status.CONCLUDED:
             return "The meeting must be concluded before its minutes are approved."
     return None
+
+
+def minutes_chair_approvers(minutes: Minutes) -> list:
+    """Current chairs who may approve these minutes: never someone who drafted or edited them (MC5)."""
+    drafters = minutes_drafter_ids(minutes)
+    return [u for u in board_chair_users(minutes.meeting.board_id) if u.pk not in drafters]
+
+
+def minutes_need_escalated_approval(minutes: Minutes) -> bool:
+    """MC-R7: circulated minutes of a concluded meeting that no current chair may approve
+    (the only chair drafted or edited them, or the board has no chair)."""
+    return (minutes.status == Minutes.Status.CIRCULATED
+            and minutes.meeting.status == Meeting.Status.CONCLUDED
+            and not minutes_chair_approvers(minutes))
+
+
+def approve_minutes(minutes: Minutes, actor, audit: dict | None = None) -> Minutes:
+    """Lock the minutes with a fingerprint and close the meeting (M05-R2, M05-R3). Callers check who may."""
+    from apps.notifications.services import notify_board
+
+    meeting = minutes.meeting
+    previous = minutes.status
+    with transaction.atomic():
+        minutes.status = Minutes.Status.APPROVED
+        minutes.approved_at = timezone.now()
+        minutes.approved_by = actor
+        minutes.content_sha256 = hashlib.sha256(minutes.content.encode()).hexdigest()
+        meeting.status = Meeting.Status.MINUTES_APPROVED
+        meeting.save(update_fields=["status", "updated_at"])
+        minutes.save()
+    notify_board(meeting.board, "MEETING", f"Minutes approved: {meeting.title}",
+                 "The minutes have been approved and the meeting is closed.", f"/meetings/{meeting.id}")
+    log_event("MINUTES_APPROVED", actor=actor, obj=minutes, metadata={
+        "from": previous, "to": Minutes.Status.APPROVED, "version": minutes.version,
+        "sha256": minutes.content_sha256, "meeting_status": meeting.status, **(audit or {}),
+    })
+    return minutes
 
 
 def minutes_next_statuses(user, minutes: Minutes) -> list[str]:

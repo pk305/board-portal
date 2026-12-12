@@ -38,6 +38,21 @@ query Compliance {
     nextReviewOn
     requiresAttestation
     attestedByMe
+    owner {
+      id
+      fullName
+    }
+    ...PolicyApproval
+  }
+  trainingRecords {
+    ...TrainingCheck
+  }
+  trainingToVerify {
+    ...TrainingCheck
+    user {
+      id
+      fullName
+    }
   }
   conflictDeclarations(mineOnly: true) {
     id
@@ -62,7 +77,8 @@ query Compliance {
       fullName
     }
   }
-  giftRegister(mineOnly: false) {
+  # MC11: entries this user may decide (company secretary, never the recipient).
+  giftsToDecide {
     id
     direction
     counterparty
@@ -73,6 +89,27 @@ query Compliance {
     accepted
     canDecide
     user {
+      id
+      fullName
+    }
+  }
+  # MC10: submitted filings whose evidence this user may confirm (never the submitter or owner).
+  filingsToConfirm {
+    id
+    regulator
+    title
+    dueDate
+    submittedOn
+    submittedAt
+    evidenceNote
+    evidenceDocumentId
+    canConfirm
+    entity {
+      id
+      shortName
+      name
+    }
+    submittedBy {
       id
       fullName
     }

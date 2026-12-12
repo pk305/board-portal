@@ -6,20 +6,23 @@ from strawberry.types import Info
 
 from apps.audit.services import log_event
 from apps.core import tokens
-from apps.core.errors import NotAuthenticated, PermissionDenied, ValidationFailed
+from apps.core.errors import NotAuthenticated, ValidationFailed
 from apps.core.models import SystemSettings
 from apps.core.permissions import IsAdmin, IsAuditReader, IsAuthenticated, Role, get_user
-from apps.core.types import OperationResult, check_choice
+from apps.core.types import OperationResult
 
 from . import services, sessions
 from .models import LoginEvent
+from apps.approvals.types import ApprovalRequestType, to_type
+
+from .designations import Designation
 from .types import (
     AuthPayload,
     CreateUserInput,
+    DesignationOption,
     LoginEventType,
     MfaEnrolment,
     UpdateProfileInput,
-    UserCredentialResult,
     UserType,
 )
 
@@ -63,6 +66,12 @@ def _challenge_user(token: str, typ: str):
     return user
 
 
+def _submit(info: Info, code: str, target, payload: dict, reason: str) -> ApprovalRequestType:
+    from apps.approvals import services as approvals
+
+    return to_type(approvals.submit(get_user(info), code, target, payload, reason))
+
+
 def _target(user_id) -> "User":
     user = User.objects.filter(pk=user_id).first()
     if user is None:
@@ -98,6 +107,10 @@ class Query:
         if search:
             qs = qs.filter(Q(email__icontains=search) | Q(last_name__icontains=search) | Q(first_name__icontains=search))
         return list(qs[:500])
+
+    @strawberry.field(permission_classes=[IsAuthenticated], description="Maker-checker designations (codes and labels).")
+    def designation_options(self) -> list[DesignationOption]:
+        return [DesignationOption(value=c.value, label=c.label) for c in Designation]
 
     @strawberry.field(permission_classes=[IsAuditReader])
     def login_events(self, info: Info, limit: int = 100) -> list[LoginEventType]:
@@ -188,85 +201,56 @@ class Mutation:
         return user
 
     # ---- Administration (system administrator, company secretary) ----------
-    # M01-R9 / MC1-MC2 maker-checker approval is a later phase; these act directly
-    # and are audited.
-    @strawberry.mutation(permission_classes=[IsAdmin])
-    def create_user(self, info: Info, data: CreateUserInput) -> UserCredentialResult:
-        actor = get_user(info)
-        check_choice(data.role, User.UserRole, "role")
-        check_choice(data.director_type, User.DirectorType, "director_type")
-        if data.role == Role.SUPER_ADMIN and actor.role != Role.SUPER_ADMIN:
-            raise PermissionDenied("Only a system administrator can create a system administrator.")
-        if User.objects.filter(email__iexact=data.email).exists():
-            raise ValidationFailed("A user with this email already exists.")
-        user = User.objects.create_user(password=None, **strawberry.asdict(data))
-        otp = services.issue_one_time_password(user)
-        log_event("USER_CREATED", actor=actor, obj=user,
-                  metadata={"role": data.role, "privileged_role": data.role in services.PRIVILEGED_ROLES})
-        return UserCredentialResult(user=user, one_time_password=otp)
+    # M01-R9 / MC1-MC2: every change below is held for a second administrator's
+    # approval (apps.approvals; handlers in approval_actions.py). The mutations
+    # return the pending request; nothing changes until a checker approves.
+    # Deactivation is the exception: removing access is immediate (A.5.18).
+    @strawberry.mutation(permission_classes=[IsAdmin], description="Submit a new user for approval (MC1).")
+    def create_user(self, info: Info, data: CreateUserInput, reason: str) -> ApprovalRequestType:
+        return _submit(info, "MC1_CREATE_USER", None, strawberry.asdict(data), reason)
 
     @strawberry.mutation(permission_classes=[IsAdmin],
-                         description="Issue a one-time password (shown once) that must be changed at next sign-in (M01-R7).")
-    def reset_user_password(self, info: Info, user_id: strawberry.ID) -> UserCredentialResult:
-        actor = get_user(info)
-        user = _target(user_id)
-        services.assert_may_administer(actor, user)
-        otp = services.issue_one_time_password(user)
-        log_event("PASSWORD_RESET_BY_ADMIN", actor=actor, obj=user)
-        return UserCredentialResult(user=user, one_time_password=otp)
+                         description="Submit a password reset for approval (MC2). The one-time password is shown to the checker on approval.")
+    def reset_user_password(self, info: Info, user_id: strawberry.ID, reason: str) -> ApprovalRequestType:
+        return _submit(info, "MC2_RESET_PASSWORD", _target(user_id), {}, reason)
 
-    @strawberry.mutation(permission_classes=[IsAdmin])
-    def change_user_role(self, info: Info, user_id: strawberry.ID, role: str) -> UserType:
+    @strawberry.mutation(permission_classes=[IsAdmin], description="Submit a role change for approval (MC1).")
+    def change_user_role(self, info: Info, user_id: strawberry.ID, role: str, reason: str) -> ApprovalRequestType:
+        return _submit(info, "MC1_CHANGE_ROLE", _target(user_id), {"role": role}, reason)
+
+    @strawberry.mutation(permission_classes=[IsAdmin], description="Submit clearing a sign-in lockout for approval (MC2, M01-R2).")
+    def unlock_user(self, info: Info, user_id: strawberry.ID, reason: str) -> ApprovalRequestType:
+        return _submit(info, "MC2_UNLOCK", _target(user_id), {}, reason)
+
+    @strawberry.mutation(permission_classes=[IsAdmin], description="Submit reactivating an account for approval (MC2).")
+    def reactivate_user(self, info: Info, user_id: strawberry.ID, reason: str) -> ApprovalRequestType:
+        return _submit(info, "MC2_REACTIVATE", _target(user_id), {}, reason)
+
+    @strawberry.mutation(permission_classes=[IsAdmin], description="Submit an MFA reset for approval (MC2).")
+    def reset_user_mfa(self, info: Info, user_id: strawberry.ID, reason: str) -> ApprovalRequestType:
+        return _submit(info, "MC2_RESET_MFA", _target(user_id), {}, reason)
+
+    @strawberry.mutation(permission_classes=[IsAdmin], description="Submit granting a checker designation for approval.")
+    def grant_designation(self, info: Info, user_id: strawberry.ID, code: str, reason: str) -> ApprovalRequestType:
+        return _submit(info, "MC1_GRANT_DESIGNATION", _target(user_id), {"code": code}, reason)
+
+    @strawberry.mutation(permission_classes=[IsAdmin], description="Submit ending a checker designation for approval.")
+    def end_designation(self, info: Info, user_id: strawberry.ID, code: str, reason: str) -> ApprovalRequestType:
+        return _submit(info, "MC1_END_DESIGNATION", _target(user_id), {"code": code}, reason)
+
+    @strawberry.mutation(permission_classes=[IsAdmin],
+                         description="Deactivate an account immediately (removing access is not held for approval, A.5.18). Reactivation is MC2.")
+    def deactivate_user(self, info: Info, user_id: strawberry.ID, reason: str) -> UserType:
         actor = get_user(info)
-        check_choice(role, User.UserRole, "role")
         user = _target(user_id)
         services.assert_may_administer(actor, user)
-        if role == Role.SUPER_ADMIN and actor.role != Role.SUPER_ADMIN:
-            raise PermissionDenied("Only a system administrator can grant the system administrator role.")
-        old = user.role
-        if old == role:
+        if not reason.strip():
+            raise ValidationFailed("Give a reason for deactivating the account.")
+        if not user.is_active:
             return user
-        user.role = role
-        user.token_version += 1  # privileges change: re-authenticate (A.5.18)
-        user.save(update_fields=["role", "token_version"])
-        sessions.revoke_all(user, "ROLE_CHANGED")
-        action = "PRIVILEGED_ROLE_GRANTED" if role in services.PRIVILEGED_ROLES else "USER_ROLE_CHANGED"
-        log_event(action, actor=actor, obj=user, metadata={"from": old, "to": role})
-        return user
-
-    @strawberry.mutation(permission_classes=[IsAdmin], description="Clear a sign-in lockout (M01-R2).")
-    def unlock_user(self, info: Info, user_id: strawberry.ID) -> UserType:
-        actor = get_user(info)
-        user = _target(user_id)
-        services.assert_may_administer(actor, user)
-        was_locked = user.is_locked
-        user.locked_until = None
-        user.failed_login_count = 0
-        user.save(update_fields=["locked_until", "failed_login_count"])
-        log_event("ACCOUNT_UNLOCKED", actor=actor, obj=user, metadata={"was_locked": was_locked})
-        return user
-
-    @strawberry.mutation(permission_classes=[IsAdmin])
-    def set_user_active(self, info: Info, user_id: strawberry.ID, active: bool) -> UserType:
-        actor = get_user(info)
-        user = _target(user_id)
-        services.assert_may_administer(actor, user)
-        user.is_active = active
+        user.is_active = False
         user.token_version += 1  # revoke sessions immediately (A.5.18 access rights)
         user.save(update_fields=["is_active", "token_version"])
-        sessions.revoke_all(user, "DEACTIVATED" if not active else "REACTIVATED")
-        log_event("USER_ACTIVATED" if active else "USER_DEACTIVATED", actor=actor, obj=user)
+        sessions.revoke_all(user, "DEACTIVATED")
+        log_event("USER_DEACTIVATED", actor=actor, obj=user, metadata={"reason": reason.strip()})
         return user
-
-    @strawberry.mutation(permission_classes=[IsAdmin])
-    def reset_user_mfa(self, info: Info, user_id: strawberry.ID) -> OperationResult:
-        actor = get_user(info)
-        user = _target(user_id)
-        services.assert_may_administer(actor, user)
-        user.mfa_enabled = False
-        user.mfa_secret = ""
-        user.token_version += 1
-        user.save(update_fields=["mfa_enabled", "mfa_secret", "token_version"])
-        sessions.revoke_all(user, "MFA_RESET")
-        log_event("MFA_RESET", actor=actor, obj=user)
-        return OperationResult(ok=True)

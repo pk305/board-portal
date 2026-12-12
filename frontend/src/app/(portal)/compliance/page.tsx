@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@apollo/client/react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { EmptyState, ErrorNote, Field, PageHeader, SectionCard, Spinner, StatTile, StatusBadge } from "@/components/common";
 import { Icon } from "@/components/icons/Icon";
@@ -11,16 +11,24 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  ApprovePolicyDocument,
   AttestPolicyDocument,
   ConfirmObligationEvidenceDocument,
   DecideGiftDocument,
   DeclareConflictDocument,
   MarkObligationSubmittedDocument,
+  ProposePolicyApprovalDocument,
+  RecordTrainingDocument,
+  RejectPolicyApprovalDocument,
+  RejectTrainingDocument,
   ReviewConflictDocument,
+  UpdateTrainingDocument,
+  VerifyTrainingDocument,
 } from "@/features/compliance/data/__generated__/mutations.generated";
 import { ComplianceDocument } from "@/features/compliance/data/__generated__/queries.generated";
+import { ApprovalNote, CheckButtons, CheckDialog, type CheckMode } from "@/features/risk/MakerChecker";
 import { useHashScroll } from "@/hooks/use-hash-scroll";
-import { fmtDate, fmtDateShort, humanize } from "@/lib/format";
+import { fmtDate, fmtDateShort, fmtDateTime, humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export default function CompliancePage() {
@@ -34,10 +42,45 @@ export default function CompliancePage() {
   const [confirmEvidence, confirmState] = useMutation(ConfirmObligationEvidenceDocument, { onCompleted: () => refetch() });
   const [filing, setFiling] = useState<{ id: string; note: string } | null>(null);
   const toDecide = data?.conflictsToDecide.filter((c) => c.canDecide) ?? [];
-  const giftsToDecide = data?.giftRegister.filter((g) => g.canDecide) ?? [];
+  const giftsToDecide = data?.giftsToDecide.filter((g) => g.canDecide) ?? [];
+  const filingsToConfirm = data?.filingsToConfirm.filter((o) => o.canConfirm) ?? [];
   const blank = { nature: "FINANCIAL", counterparty: "", description: "", kind: "AD_HOC" };
   const [form, setForm] = useState(blank);
   const s = data?.complianceSummary;
+
+  // MC12 (training) and MC14 (policy approval) checks share one dialog.
+  type Check = { kind: "training" | "policy"; mode: CheckMode; id: string; title: string; description: ReactNode };
+  const [check, setCheck] = useState<Check | null>(null);
+  const checkDone = () => { setCheck(null); refetch(); };
+  const [verifyTraining, verifyState] = useMutation(VerifyTrainingDocument, { onCompleted: checkDone });
+  const [rejectTraining, rejectTrainingState] = useMutation(RejectTrainingDocument, { onCompleted: checkDone });
+  const [proposePolicy, proposeState] = useMutation(ProposePolicyApprovalDocument, { onCompleted: checkDone });
+  const [approvePolicy, approveState] = useMutation(ApprovePolicyDocument, { onCompleted: checkDone });
+  const [rejectPolicy, rejectPolicyState] = useMutation(RejectPolicyApprovalDocument, { onCompleted: checkDone });
+  const checkStates = [verifyState, rejectTrainingState, proposeState, approveState, rejectPolicyState];
+  const openCheck = (c: Check) => { checkStates.forEach((x) => x.reset()); setCheck(c); };
+  function submitCheck(text: string) {
+    if (!check) return;
+    const { kind, mode, id } = check;
+    if (kind === "training") void (mode === "confirm" ? verifyTraining({ variables: { id } }) : rejectTraining({ variables: { id, reason: text } }));
+    else if (mode === "propose") void proposePolicy({ variables: { id, resolutionReference: text } });
+    else void (mode === "confirm" ? approvePolicy({ variables: { id } }) : rejectPolicy({ variables: { id, reason: text } }));
+  }
+  const trainingToVerify = data?.trainingToVerify ?? [];
+  const policiesToApprove = data?.policies.filter((p) => p.canApprove || p.canRejectApproval) ?? [];
+
+  // MC12 maker: the director records and corrects their own training.
+  const blankTraining = { id: "", title: "", provider: "", topic: "", hours: "", completedOn: "" };
+  const [training, setTraining] = useState(blankTraining);
+  const trainingDone = () => { setTraining(blankTraining); refetch(); };
+  const [recordTraining, recordTrainingState] = useMutation(RecordTrainingDocument, { onCompleted: trainingDone });
+  const [updateTraining, updateTrainingState] = useMutation(UpdateTrainingDocument, { onCompleted: trainingDone });
+  function saveTraining(e: FormEvent) {
+    e.preventDefault();
+    const { id, ...fields } = training;
+    if (id) void updateTraining({ variables: { id, data: fields } });
+    else void recordTraining({ variables: { data: fields } });
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -98,11 +141,12 @@ export default function CompliancePage() {
             <ErrorNote error={submitState.error ?? confirmState.error} />
           </SectionCard>
 
-          {(toDecide.length > 0 || giftsToDecide.length > 0) && (
-            <SectionCard id="decisions" title="Awaiting your decision" className="mt-6">
+          {(toDecide.length > 0 || giftsToDecide.length > 0 || filingsToConfirm.length > 0 || trainingToVerify.length > 0 || policiesToApprove.length > 0) && (
+            <SectionCard id="decisions" title="Awaiting your decision" subtitle="You never decide your own declarations, gifts or filings" className="mt-6">
               {toDecide.length > 0 && (
                 <>
                   <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">Conflict declarations</h3>
+                  <p className="mb-2 text-xs text-muted-foreground">Decided by the chair or secretary of the board; when the chair declares, by the vice chair or the Group Company Secretary.</p>
                   <ul className="divide-y">
                     {toDecide.map((c) => (
                       <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
@@ -120,6 +164,26 @@ export default function CompliancePage() {
                     ))}
                   </ul>
                   <ErrorNote error={reviewState.error} />
+                </>
+              )}
+              {filingsToConfirm.length > 0 && (
+                <>
+                  <h3 className="mt-4 mb-2 text-xs font-bold uppercase text-muted-foreground">Filing evidence to confirm</h3>
+                  <ul className="divide-y">
+                    {filingsToConfirm.map((o) => (
+                      <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                        <div>
+                          <p className="font-semibold">{o.regulator} · {o.title} <span className="font-normal text-muted-foreground">({o.entity.shortName || o.entity.name})</span></p>
+                          <p className="text-xs text-muted-foreground">
+                            Evidence: {o.evidenceNote || (o.evidenceDocumentId ? "attached document" : "—")} · submitted {fmtDateShort(o.submittedOn)}
+                            {o.submittedBy && ` by ${o.submittedBy.fullName}`} · due {fmtDateShort(o.dueDate)}
+                          </p>
+                        </div>
+                        <Button size="sm" disabled={confirmState.loading} onClick={() => confirmEvidence({ variables: { id: o.id } })}><Icon name="check" className="h-4 w-4" />Confirm evidence</Button>
+                      </li>
+                    ))}
+                  </ul>
+                  <ErrorNote error={confirmState.error} />
                 </>
               )}
               {giftsToDecide.length > 0 && (
@@ -142,6 +206,42 @@ export default function CompliancePage() {
                   <ErrorNote error={giftState.error} />
                 </>
               )}
+              {trainingToVerify.length > 0 && (
+                <>
+                  <h3 className="mt-4 mb-2 text-xs font-bold uppercase text-muted-foreground">Training to verify</h3>
+                  <ul className="divide-y">
+                    {trainingToVerify.map((t) => (
+                      <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                        <div>
+                          <p className="font-semibold">{t.user.fullName} · {t.title}</p>
+                          <p className="text-xs text-muted-foreground">{t.provider && `${t.provider} · `}{Number(t.hours).toFixed(1)} hours · completed {fmtDateShort(t.completedOn)} · submitted {fmtDateTime(t.submittedAt)}</p>
+                        </div>
+                        <CheckButtons canConfirm={t.canVerify} canReject={t.canReject} confirmLabel="Verify"
+                          onConfirm={() => openCheck({ kind: "training", mode: "confirm", id: t.id, title: "Verify training record", description: `${t.user.fullName}: ${t.title}, ${Number(t.hours).toFixed(1)} hours, completed ${fmtDateShort(t.completedOn)}.` })}
+                          onReject={() => openCheck({ kind: "training", mode: "reject", id: t.id, title: "Return training record", description: `${t.user.fullName}: ${t.title}. The director can correct and resubmit it.` })} />
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {policiesToApprove.length > 0 && (
+                <>
+                  <h3 className="mt-4 mb-2 text-xs font-bold uppercase text-muted-foreground">Policies awaiting board approval</h3>
+                  <ul className="divide-y">
+                    {policiesToApprove.map((p) => (
+                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                        <div>
+                          <p className="font-semibold">{p.code && `${p.code} · `}{p.title} v{p.version}</p>
+                          <p className="text-xs text-muted-foreground">Resolution {p.approvingResolutionReference} · proposed by {p.approvalProposedBy?.fullName ?? "—"}, {fmtDateTime(p.approvalProposedAt)}</p>
+                        </div>
+                        <CheckButtons canConfirm={p.canApprove} canReject={p.canRejectApproval} confirmLabel="Mark approved"
+                          onConfirm={() => openCheck({ kind: "policy", mode: "confirm", id: p.id, title: `Mark ${p.title} v${p.version} approved`, description: `Recorded against resolution ${p.approvingResolutionReference}. The portal checks that it has passed.` })}
+                          onReject={() => openCheck({ kind: "policy", mode: "reject", id: p.id, title: `Return ${p.title}`, description: `Proposed against resolution ${p.approvingResolutionReference}.` })} />
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </SectionCard>
           )}
 
@@ -153,10 +253,22 @@ export default function CompliancePage() {
                     <div>
                       <p className="text-sm font-semibold">{p.code && <span className="text-muted-foreground">{p.code} · </span>}{p.title} <span className="text-xs text-muted-foreground">v{p.version}</span></p>
                       <p className="text-xs text-muted-foreground">Next review {fmtDate(p.nextReviewOn)}</p>
+                      {p.status === "APPROVED" && p.boardApprovalStatus === "NONE"
+                        ? <span className="block text-xs text-muted-foreground">Approved {fmtDate(p.approvedOn)} · no resolution linked</span>
+                        : <ApprovalNote status={p.boardApprovalStatus} reference={p.approvingResolutionReference} reason={p.approvalRejectionReason} />}
                     </div>
-                    {p.requiresAttestation && (p.attestedByMe
-                      ? <StatusBadge value="APPROVED" label="Attested" />
-                      : <Button size="sm" onClick={() => attest({ variables: { policyId: p.id } })}>I have read &amp; will comply</Button>)}
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      {p.status !== "APPROVED" && <StatusBadge value={p.status} />}
+                      {p.canProposeApproval && (
+                        <Button size="sm" variant="outline"
+                          onClick={() => openCheck({ kind: "policy", mode: "propose", id: p.id, title: `Propose approval of ${p.title} v${p.version}`, description: "Give the reference of the passed resolution (M06) that approved this policy. The company secretary then marks it approved." })}>
+                          <Icon name="send" className="h-4 w-4" />Propose approval
+                        </Button>
+                      )}
+                      {p.status === "APPROVED" && p.requiresAttestation && (p.attestedByMe
+                        ? <StatusBadge value="APPROVED" label="Attested" />
+                        : <Button size="sm" onClick={() => attest({ variables: { policyId: p.id } })}>I have read &amp; will comply</Button>)}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -198,7 +310,54 @@ export default function CompliancePage() {
               </ul>
             </SectionCard>
           </div>
+
+          <SectionCard id="training" title="My training and CPD" subtitle="Each record is verified by the company secretary; changing a record sends it for verification again" className="mt-6">
+            <form onSubmit={saveTraining} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              <Field label="Course or event" className="lg:col-span-2"><Input required value={training.title} onChange={(e) => setTraining({ ...training, title: e.target.value })} /></Field>
+              <Field label="Provider"><Input value={training.provider} onChange={(e) => setTraining({ ...training, provider: e.target.value })} /></Field>
+              <Field label="Topic"><Input placeholder="e.g. AML/CFT" value={training.topic} onChange={(e) => setTraining({ ...training, topic: e.target.value })} /></Field>
+              <Field label="Hours"><Input required type="number" min="0.5" step="0.5" value={training.hours} onChange={(e) => setTraining({ ...training, hours: e.target.value })} /></Field>
+              <Field label="Completed on"><Input required type="date" value={training.completedOn} onChange={(e) => setTraining({ ...training, completedOn: e.target.value })} /></Field>
+              <div className="flex items-end gap-2 lg:col-span-6">
+                <Button type="submit" disabled={recordTrainingState.loading || updateTrainingState.loading}>{training.id ? "Save and resubmit" : "Record training"}</Button>
+                {training.id && <Button type="button" variant="ghost" onClick={() => setTraining(blankTraining)}>Cancel</Button>}
+              </div>
+            </form>
+            <ErrorNote error={recordTrainingState.error ?? updateTrainingState.error} />
+            {data?.trainingRecords.length ? (
+              <Table className="mt-4">
+                <TableHeader><TableRow><TableHead>Completed</TableHead><TableHead>Training</TableHead><TableHead className="num">Hours</TableHead><TableHead>Verification</TableHead><TableHead /></TableRow></TableHeader>
+                <TableBody>
+                  {data.trainingRecords.map((t) => (
+                    <TableRow key={t.id}>
+                      <TableCell className="whitespace-nowrap">{fmtDateShort(t.completedOn)}</TableCell>
+                      <TableCell>{t.title}<span className="block text-xs text-muted-foreground">{[t.provider, t.topic].filter(Boolean).join(" · ")}</span></TableCell>
+                      <TableCell className="num">{Number(t.hours).toFixed(1)}</TableCell>
+                      <TableCell>
+                        <StatusBadge value={t.verificationStatus === "VERIFIED" ? "APPROVED" : t.verificationStatus === "REJECTED" ? "DECLINED" : "PENDING"}
+                          label={t.verificationStatus === "VERIFIED" ? "Verified" : t.verificationStatus === "REJECTED" ? "Returned" : "Awaiting verification"} />
+                        {t.verifiedBy && <span className="block text-xs text-muted-foreground">by {t.verifiedBy.fullName}, {fmtDateShort(t.verifiedAt)}</span>}
+                        {t.verificationStatus === "REJECTED" && <span className="block text-xs text-muted-foreground">{t.rejectedBy?.fullName}: {t.rejectionReason}</span>}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {t.canEdit && (
+                          <Button size="sm" variant="ghost" onClick={() => setTraining({ id: t.id, title: t.title, provider: t.provider, topic: t.topic, hours: String(t.hours), completedOn: t.completedOn })}>
+                            {t.verificationStatus === "REJECTED" ? "Correct" : "Edit"}
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : <EmptyState>No training recorded yet.</EmptyState>}
+          </SectionCard>
         </>
+      )}
+      {check && (
+        <CheckDialog key={`${check.kind}-${check.mode}-${check.id}`} mode={check.mode} title={check.title} description={check.description}
+          busy={checkStates.some((x) => x.loading)} error={checkStates.find((x) => x.error)?.error} onClose={() => setCheck(null)} onSubmit={submitCheck}
+          confirmLabel={check.mode === "confirm" ? (check.kind === "training" ? "Verify" : "Mark approved") : undefined} />
       )}
     </>
   );

@@ -33,9 +33,13 @@ query RiskOverview($entityId: ID) {
       name
       unit
       latestRag
+      latestConfirmed
       readings(last: 4) {
+        id
         periodEnd
         value
+        rag
+        ...FigureCheck
       }
     }
   }
@@ -49,6 +53,7 @@ query RiskOverview($entityId: ID) {
     ratioPercent
     minimumRatioPercent
     compliant
+    ...CapitalCheck
     entity {
       id
       shortName
@@ -70,6 +75,7 @@ query RiskOverview($entityId: ID) {
     expiryDate
     daysToExpiry
     status
+    ...PlacementApproval
     entity {
       id
       shortName

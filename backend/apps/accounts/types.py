@@ -7,6 +7,9 @@ from strawberry.types import Info
 
 from apps.core.permissions import Role
 
+from apps.approvals.pending import PendingApproval, pending_approvals_for
+
+from .designations import Designation
 from .models import LoginEvent, User
 
 
@@ -58,6 +61,23 @@ class UserType:
     def must_change_password(self, root: User, info: Info) -> bool:
         return root.must_change_password if _sees_private(info, root) else False
 
+    @strawberry_django.field(prefetch_related=["designations"], description="Current maker-checker designations (codes, see designationOptions).")
+    def designations(self, root: User) -> list[str]:
+        # Uses the prefetch cache when the resolver prefetched "designations".
+        return sorted(d.code for d in root.designations.all() if d.ended_at is None)
+
+    @strawberry_django.field(prefetch_related=["designations"], description="Designation labels, e.g. 'Group CEO'.")
+    def designation_labels(self, root: User) -> list[str]:
+        codes = sorted(d.code for d in root.designations.all() if d.ended_at is None)
+        return [Designation(c).label for c in codes if c in Designation.values]
+
+    @strawberry_django.field(description="Changes to this account awaiting approval (MC-R2). Administrators only.")
+    def pending_approvals(self, root: User, info: Info) -> list[PendingApproval]:
+        viewer = getattr(info.context.request, "user", None)
+        if not viewer or not viewer.is_authenticated or viewer.role not in Role.ADMINS:
+            return []
+        return pending_approvals_for(root)
+
 
 @strawberry_django.type(LoginEvent)
 class LoginEventType:
@@ -90,11 +110,9 @@ class MfaEnrolment:
 
 
 @strawberry.type
-class UserCredentialResult:
-    """A one-time password, shown to the administrator once and never stored in clear."""
-
-    user: UserType
-    one_time_password: str
+class DesignationOption:
+    value: str
+    label: str
 
 
 @strawberry.input

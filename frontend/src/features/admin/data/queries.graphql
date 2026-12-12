@@ -6,5 +6,18 @@ query Users($search: String, $activeOnly: Boolean! = false) {
     lastLogin
     isLocked
     mustChangePassword
+    designations
+    designationLabels
+    pendingApprovals {
+      id
+      actionTitle
+      summary
+      makerName
+      submittedAt
+    }
+  }
+  designationOptions {
+    value
+    label
   }
 }

@@ -52,7 +52,7 @@ def _notify(user, title, link, body=""):
     from apps.notifications.services import notify
 
     # In-app title may name the action; the email is generic (S4, M11-R1).
-    notify(user, Notification.Kind.GENERAL, title, body, link)
+    notify(user, Notification.Kind.APPROVAL, title, body, link)
 
 
 def _link(req) -> str:

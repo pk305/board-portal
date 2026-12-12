@@ -45,3 +45,48 @@ mutation ConfirmObligationEvidence($id: ID!) {
     canSubmit
   }
 }
+
+mutation RecordTraining($data: TrainingInput!) {
+  recordTraining(data: $data) {
+    ...TrainingCheck
+  }
+}
+
+mutation UpdateTraining($id: ID!, $data: TrainingInput!) {
+  updateTraining(id: $id, data: $data) {
+    ...TrainingCheck
+  }
+}
+
+mutation VerifyTraining($id: ID!) {
+  verifyTraining(id: $id) {
+    ...TrainingCheck
+  }
+}
+
+mutation RejectTraining($id: ID!, $reason: String!) {
+  rejectTraining(id: $id, reason: $reason) {
+    ...TrainingCheck
+  }
+}
+
+mutation ProposePolicyApproval($id: ID!, $resolutionReference: String!) {
+  proposePolicyApproval(id: $id, resolutionReference: $resolutionReference) {
+    id
+    ...PolicyApproval
+  }
+}
+
+mutation ApprovePolicy($id: ID!) {
+  approvePolicy(id: $id) {
+    id
+    ...PolicyApproval
+  }
+}
+
+mutation RejectPolicyApproval($id: ID!, $reason: String!) {
+  rejectPolicyApproval(id: $id, reason: $reason) {
+    id
+    ...PolicyApproval
+  }
+}

@@ -1,4 +1,3 @@
-import hashlib
 
 import strawberry
 from django.db import transaction
@@ -7,9 +6,9 @@ from django.utils import timezone
 from strawberry.types import Info
 
 from apps.accounts.models import User
+from apps.approvals import services as approvals
 from apps.audit.services import log_event
 from apps.core.errors import PermissionDenied, ValidationFailed
-from apps.core.models import SystemSettings
 from apps.core.permissions import IsAuthenticated, get_user
 from apps.core.types import check_choice
 from apps.entities.access import (
@@ -29,11 +28,13 @@ from .models import (
     Minutes,
     MinutesVersion,
 )
+from .approval_actions import APPROVE_MINUTES, PUBLISH_PACK
 from .services import (
+    approve_minutes,
     board_chair_users,
     current_board_memberships,
+    meeting_papers,
     minutes_transition_error,
-    pack_publication_is_late,
 )
 from .types import (
     ActionItemInput,
@@ -162,39 +163,24 @@ class Mutation:
         return m
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
-    def publish_board_pack(self, info: Info, meeting_id: strawberry.ID, reason: str | None = None) -> MeetingType:
-        """Release papers to members (W3). Objective O2: at least `pack_notice_days` before the meeting;
-        a later publication is blocked or needs a recorded reason, as set by decision WD2."""
+    def publish_board_pack(self, info: Info, meeting_id: strawberry.ID, reason: str | None = None,
+                           late_reason: str | None = None) -> MeetingType:
+        """Submit the agenda and pack for the chair's approval (W3, maker-checker MC8, M04-R11).
+
+        Nothing is released yet: the meeting shows "Awaiting approval" and the papers are published
+        when the chair approves (or, when the chair is the maker or there is no chair, the Group
+        Company Secretary). Objective O2: inside the `pack_notice_days` notice period publication is
+        blocked or needs a recorded late reason, as set by decision WD2; checked now and at approval.
+        `reason` is the note to the checker; when `late_reason` is omitted it doubles as the late reason.
+        """
         user = get_user(info)
         m = Meeting.objects.select_related("board").get(pk=meeting_id)
         assert_can_manage_board(user, m.board_id)
-        if not m.can_move_to(Meeting.Status.PACK_PUBLISHED):
-            raise ValidationFailed(
-                "Schedule the meeting before publishing its pack."
-                if m.status == Meeting.Status.DRAFT
-                else f"The pack cannot be published while the meeting is {Meeting.Status(m.status).label.lower()}."
-            )
-        if not m.agenda_items.exists():
-            raise ValidationFailed("Add at least one agenda item before publishing the pack.")
-        settings = SystemSettings.load()
-        late = pack_publication_is_late(m, settings)
-        reason = (reason or "").strip()
-        if late:
-            if settings.late_pack_policy == SystemSettings.LatePackPolicy.BLOCK:
-                raise ValidationFailed(f"Board packs must be published at least {settings.pack_notice_days} days "
-                                       "before the meeting. Reschedule the meeting or ask the Group Company Secretary.")
-            if not reason:
-                raise ValidationFailed(f"The meeting is less than {settings.pack_notice_days} days away. "
-                                       "Give the reason for publishing the pack late.")
-        m.status = Meeting.Status.PACK_PUBLISHED
-        m.pack_published_at = timezone.now()
-        m.late_publication_reason = reason if late else ""
-        m.save(update_fields=["status", "pack_published_at", "late_publication_reason", "updated_at"])
-        log_event("BOARD_PACK_PUBLISHED", actor=user, obj=m, metadata={
-            "late": late, "notice_days": settings.pack_notice_days, **({"reason": reason} if late else {}),
-        })
-        notify_board(m.board, "BOARD_PACK", f"Board pack available: {m.title}",
-                     f"Papers for the meeting on {timezone.localtime(m.starts_at):%d %B %Y} are ready.", f"/meetings/{m.id}")
+        late_reason = (late_reason if late_reason is not None else reason) or ""
+        note = (reason or "").strip() or "Agenda and papers ready for the chair's approval."
+        papers = list(meeting_papers(m).values_list("pk", flat=True))
+        approvals.submit(user, PUBLISH_PACK, m, {"late_reason": late_reason}, note, documents=papers)
+        m.refresh_from_db()
         return m
 
     # ---- Agenda ------------------------------------------------------------
@@ -332,17 +318,12 @@ class Mutation:
         check_choice(status, Minutes.Status, "status")
         if error := minutes_transition_error(user, minutes, status):
             raise (PermissionDenied if minutes.status == Minutes.Status.APPROVED else ValidationFailed)(error)
+        if status == Minutes.Status.APPROVED:
+            return approve_minutes(minutes, user)
         previous = minutes.status
         meeting = minutes.meeting
-        with transaction.atomic():
-            minutes.status = status
-            if status == Minutes.Status.APPROVED:
-                minutes.approved_at = timezone.now()
-                minutes.approved_by = user
-                minutes.content_sha256 = hashlib.sha256(minutes.content.encode()).hexdigest()
-                meeting.status = Meeting.Status.MINUTES_APPROVED
-                meeting.save(update_fields=["status", "updated_at"])
-            minutes.save()
+        minutes.status = status
+        minutes.save()
         link = f"/meetings/{meeting_id}"
         if status == Minutes.Status.CHAIR_REVIEW:
             for chair in board_chair_users(meeting.board_id):
@@ -351,13 +332,20 @@ class Mutation:
         elif status == Minutes.Status.CIRCULATED:
             notify_board(meeting.board, "MINUTES", f"Draft minutes circulated: {meeting.title}",
                          "Please review before the next meeting.", link)
-        elif status == Minutes.Status.APPROVED:
-            notify_board(meeting.board, "MEETING", f"Minutes approved: {meeting.title}",
-                         "The minutes have been approved and the meeting is closed.", link)
         log_event(f"MINUTES_{status}", actor=user, obj=minutes, metadata={
-            "from": previous, "to": status, "version": minutes.version,
-            **({"sha256": minutes.content_sha256, "meeting_status": meeting.status} if status == Minutes.Status.APPROVED else {}),
-        })
+            "from": previous, "to": status, "version": minutes.version})
+        return minutes
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def submit_minutes_for_approval(self, info: Info, meeting_id: strawberry.ID, reason: str) -> MinutesType:
+        """MC5 with MC-R7: when no current chair may approve the circulated minutes (the chair drafted
+        or edited them, or there is no chair), route the approval to the Group Company Secretary, or
+        the Group CEO when the GCS drafted them. The minutes are approved when that person approves."""
+        user = get_user(info)
+        minutes = Minutes.objects.select_related("meeting", "meeting__board").get(meeting_id=meeting_id)
+        assert_can_manage_board(user, minutes.meeting.board_id)
+        approvals.submit(user, APPROVE_MINUTES, minutes, {}, reason)
+        minutes.refresh_from_db()
         return minutes
 
     # ---- Action items ------------------------------------------------------

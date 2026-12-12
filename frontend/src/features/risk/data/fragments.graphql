@@ -1,0 +1,62 @@
+fragment FigureCheck on KriReadingType {
+  confirmed
+  confirmationStatus
+  recordedAt
+  confirmedAt
+  rejectionReason
+  recordedBy {
+    id
+    fullName
+  }
+  confirmedBy {
+    id
+    fullName
+  }
+  rejectedBy {
+    id
+    fullName
+  }
+  canConfirm
+  canReject
+}
+
+fragment CapitalCheck on CapitalPositionType {
+  confirmed
+  confirmationStatus
+  recordedAt
+  confirmedAt
+  rejectionReason
+  recordedBy {
+    id
+    fullName
+  }
+  confirmedBy {
+    id
+    fullName
+  }
+  rejectedBy {
+    id
+    fullName
+  }
+  canConfirm
+  canReject
+}
+
+fragment PlacementApproval on ReinsurancePlacementType {
+  approvingResolutionReference
+  boardApprovalStatus
+  approvalProposedAt
+  boardApprovedAt
+  approvalRejectionReason
+  approvalProposedBy {
+    id
+    fullName
+  }
+  boardApprovedBy {
+    id
+    fullName
+  }
+  canProposeApproval
+  canApprove
+  canRejectApproval
+}

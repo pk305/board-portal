@@ -1,0 +1,59 @@
+query ApprovalInbox {
+  approvalInbox {
+    key
+    kind
+    title
+    link
+    waitingSince
+    ageWorkingDays
+    boardName
+    makerName
+    escalated
+    requestId
+  }
+  myApprovalRequests(limit: 50) {
+    ...ApprovalSummary
+  }
+}
+
+query ApprovalInboxCount {
+  approvalInboxCount
+}
+
+query ApprovalRequest($id: ID!) {
+  approvalRequest(id: $id) {
+    ...ApprovalSummary
+    reason
+    effectNote
+    targetType
+    targetId
+    boardName
+    previousId
+    routedToFallback
+    canApprove
+    cannotApproveReason
+    canWithdraw
+    canResubmit
+    escalatedTo {
+      id
+      fullName
+    }
+    checkers {
+      id
+      fullName
+    }
+    changes {
+      label
+      old
+      new
+    }
+    supportingDocuments {
+      id
+      title
+      canDownload
+      currentVersion {
+        id
+      }
+    }
+  }
+}

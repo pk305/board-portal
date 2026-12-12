@@ -1,0 +1,27 @@
+mutation ApproveRequest($id: ID!, $comment: String! = "") {
+  approveRequest(id: $id, comment: $comment) {
+    message
+    oneTimePassword
+    request {
+      ...ApprovalSummary
+    }
+  }
+}
+
+mutation RejectRequest($id: ID!, $reason: String!) {
+  rejectRequest(id: $id, reason: $reason) {
+    ...ApprovalSummary
+  }
+}
+
+mutation WithdrawRequest($id: ID!, $reason: String! = "") {
+  withdrawRequest(id: $id, reason: $reason) {
+    ...ApprovalSummary
+  }
+}
+
+mutation ResubmitRequest($id: ID!, $reason: String) {
+  resubmitRequest(id: $id, reason: $reason) {
+    id
+  }
+}

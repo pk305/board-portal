@@ -13,6 +13,7 @@ from strawberry_django.optimizer import DjangoOptimizerExtension
 
 from apps.accounts.schema import Mutation as AccountsMutation
 from apps.accounts.schema import Query as AccountsQuery
+from apps.approvals.schema import ApprovalsMutation, ApprovalsQuery
 from apps.audit.extensions import AuditMutationsExtension
 from apps.audit.schema import Mutation as AuditMutation
 from apps.audit.schema import Query as AuditQuery
@@ -42,7 +43,7 @@ Query = merge_types(
     (
         AccountsQuery, EntitiesQuery, MeetingsQuery, DocumentsQuery, ResolutionsQuery,
         ComplianceQuery, RiskQuery, EvaluationsQuery, AuditQuery, NotificationsQuery,
-        DashboardQuery, CoreQuery,
+        DashboardQuery, CoreQuery, ApprovalsQuery,
     ),
 )
 Mutation = merge_types(
@@ -50,7 +51,7 @@ Mutation = merge_types(
     (
         AccountsMutation, EntitiesMutation, MeetingsMutation, DocumentsMutation,
         ResolutionsMutation, ComplianceMutation, RiskMutation, EvaluationsMutation,
-        NotificationsMutation, CoreMutation, AuditMutation,
+        NotificationsMutation, CoreMutation, AuditMutation, ApprovalsMutation,
     ),
 )
 

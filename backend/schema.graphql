@@ -132,6 +132,86 @@ input AnswerInput {
   text: String! = ""
 }
 
+type ApprovalChange {
+  label: String!
+  old: String
+  new: String
+}
+
+type ApprovalDecisionResult {
+  request: ApprovalRequestType!
+  message: String
+
+  """
+  Shown once to the approving checker (MC1 create user, MC2 password reset); never stored.
+  """
+  oneTimePassword: String
+}
+
+type ApprovalInboxItem {
+  key: String!
+  kind: String!
+  title: String!
+  link: String!
+  waitingSince: DateTime!
+  ageWorkingDays: Int!
+  boardName: String
+  makerName: String
+  escalated: Boolean!
+  requestId: ID
+}
+
+type ApprovalRequestType {
+  id: ID!
+  action: String!
+  rule: String!
+  actionTitle: String!
+
+  """What happens on approval, in plain language."""
+  effectNote: String!
+  status: String!
+  statusLabel: String!
+  targetLabel: String!
+  targetType: String!
+  targetId: String
+  reason: String!
+  maker: UserType!
+  submittedAt: DateTime!
+  checker: UserType
+  decidedAt: DateTime
+  decisionReason: String!
+  escalatedAt: DateTime
+  escalatedTo: UserType
+  version: Int!
+  previousId: ID
+  boardName: String
+
+  """Working days since submission (MC-R8)."""
+  ageWorkingDays: Int!
+
+  """Old and new values side by side (MC-R3)."""
+  changes: [ApprovalChange!]!
+
+  """Supporting papers the viewer may open (need-to-know filter applies)."""
+  supportingDocuments: [DocumentType!]!
+
+  """
+  True when no one is named for this action and it went to the GCS / Group CEO (MC-R7).
+  """
+  routedToFallback: Boolean!
+
+  """People who may check this request now (never the maker)."""
+  checkers: [UserType!]!
+  canApprove: Boolean!
+
+  """Why the viewer cannot approve, if they cannot."""
+  cannotApproveReason: String
+  canWithdraw: Boolean!
+
+  """Maker may submit a new version (MC-R5)."""
+  canResubmit: Boolean!
+}
+
 """
 Attendance(id, created_at, updated_at, created_by, meeting, user, rsvp, mode, attended, apology_note, is_guest)
 """
@@ -216,6 +296,9 @@ type BoardMembershipType {
   regulatorApprovedOn: Date
   isCurrent: Boolean!
   boardId: ID!
+
+  """MC3 changes to this seat awaiting a checker (board secretariat only)."""
+  pendingApprovals: [PendingApproval!]!
 }
 
 """A main board or a board committee."""
@@ -236,6 +319,16 @@ type BoardType {
   committees: [BoardType!]!
   kindLabel: String!
   members: [BoardMembershipType!]!
+
+  """
+  Whether the viewer may propose appointments, seat changes and retirements (MC3)
+  """
+  canProposeMemberChanges: Boolean!
+
+  """
+  Appointments to this board awaiting a checker (MC3; board secretariat only)
+  """
+  pendingAppointments: [PendingApproval!]!
 }
 
 input CapitalInput {
@@ -269,8 +362,23 @@ type CapitalPositionType {
   minimumRatioPercent: Decimal!
   commentary: String!
   entity: EntityType!
+  recordedAt: DateTime!
+  confirmedAt: DateTime
+  rejectedAt: DateTime
+  rejectionReason: String!
+  recordedBy: UserType
+  confirmedBy: UserType
+  rejectedBy: UserType
   ratioPercent: Decimal!
   compliant: Boolean!
+  confirmed: Boolean!
+
+  """
+  DRAFT (awaiting confirmation), REJECTED (returned to the maker) or CONFIRMED
+  """
+  confirmationStatus: String!
+  canConfirm: Boolean!
+  canReject: Boolean!
 }
 
 """conflict declaration | kind"""
@@ -460,6 +568,11 @@ scalar DateTime
 """Decimal (fixed-point)"""
 scalar Decimal
 
+type DesignationOption {
+  value: String!
+  label: String!
+}
+
 """Who opened/downloaded what - read receipts for the secretary (A.8.15)."""
 type DocumentAccessLogType {
   id: ID!
@@ -511,6 +624,19 @@ type DocumentType {
   agendaItemId: ID
   canDownload: Boolean!
   readByMe: Boolean!
+  boardName: String
+
+  """Records controls (archive, place a legal hold, request its removal)."""
+  canManageRecord: Boolean!
+
+  """MC6 maker: may the viewer put this record forward for disposal."""
+  canSubmitDisposal: Boolean!
+
+  """MC6 request awaiting Group Legal, shown to the record's managers."""
+  disposalApproval: PendingApproval
+
+  """MC7 request awaiting Group Legal, shown to the record's managers."""
+  legalHoldRemovalApproval: PendingApproval
 }
 
 """
@@ -827,12 +953,30 @@ The `JSON` scalar type represents JSON values as specified by [ECMA-404](https:/
 """
 scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
 
-"""KriReading(id, kri, period_end, value, commentary, recorded_at)"""
+"""
+KriReading(id, recorded_by, recorded_at, confirmed_by, confirmed_at, rejected_by, rejected_at, rejection_reason, kri, period_end, value, commentary)
+"""
 type KriReadingType {
   id: ID!
   periodEnd: Date!
   value: Decimal!
   commentary: String!
+  recordedAt: DateTime!
+  confirmedAt: DateTime
+  rejectedAt: DateTime
+  rejectionReason: String!
+  recordedBy: UserType
+  confirmedBy: UserType
+  rejectedBy: UserType
+  confirmed: Boolean!
+
+  """
+  DRAFT (awaiting confirmation), REJECTED (returned to the maker) or CONFIRMED
+  """
+  confirmationStatus: String!
+  rag: String!
+  canConfirm: Boolean!
+  canReject: Boolean!
 }
 
 """
@@ -848,7 +992,12 @@ type KriType {
   redThreshold: Decimal!
   direction: RiskKeyRiskIndicatorDirectionEnum!
   readings(last: Int! = 8): [KriReadingType!]!
+
+  """RAG of the latest reading, draft or confirmed (see latestConfirmed)"""
   latestRag: String
+
+  """MC13: whether the latest reading is confirmed; null when there is none"""
+  latestConfirmed: Boolean
 }
 
 input ListOptionInput {
@@ -926,8 +1075,13 @@ type MeetingType {
   """Statuses the current user may set with updateMeeting (W2)"""
   nextStatuses: [String!]!
 
-  """Whether the pack can be published now (meeting is scheduled)"""
+  """
+  Whether the viewer may submit the pack for the chair's approval (MC8): the meeting is scheduled and no publication request is pending
+  """
   canPublishPack: Boolean!
+
+  """The pack's publication request awaiting the chair's approval (MC8)"""
+  packApproval: PendingApproval
 
   """Publishing now would be inside the pack notice period (objective O2)"""
   packPublicationLate: Boolean!
@@ -1115,6 +1269,14 @@ type MinutesType {
 
   """Whether the current user may edit the text (drafts only)"""
   canEdit: Boolean!
+
+  """MC5 approval routed to the Group Company Secretary, awaiting a checker"""
+  pendingApproval: PendingApproval
+
+  """
+  MC-R7: no current chair may approve these circulated minutes (the chair wrote them, or there is no chair), so the approval must be routed
+  """
+  needsEscalatedApproval: Boolean!
 }
 
 """
@@ -1145,25 +1307,51 @@ type Mutation {
   changePassword(currentPassword: String!, newPassword: String!): OperationResult!
   updateProfile(data: UpdateProfileInput!): UserType!
   acceptPrivacyNotice: UserType!
-  createUser(data: CreateUserInput!): UserCredentialResult!
+
+  """Submit a new user for approval (MC1)."""
+  createUser(data: CreateUserInput!, reason: String!): ApprovalRequestType!
 
   """
-  Issue a one-time password (shown once) that must be changed at next sign-in (M01-R7).
+  Submit a password reset for approval (MC2). The one-time password is shown to the checker on approval.
   """
-  resetUserPassword(userId: ID!): UserCredentialResult!
-  changeUserRole(userId: ID!, role: String!): UserType!
+  resetUserPassword(userId: ID!, reason: String!): ApprovalRequestType!
 
-  """Clear a sign-in lockout (M01-R2)."""
-  unlockUser(userId: ID!): UserType!
-  setUserActive(userId: ID!, active: Boolean!): UserType!
-  resetUserMfa(userId: ID!): OperationResult!
+  """Submit a role change for approval (MC1)."""
+  changeUserRole(userId: ID!, role: String!, reason: String!): ApprovalRequestType!
+
+  """Submit clearing a sign-in lockout for approval (MC2, M01-R2)."""
+  unlockUser(userId: ID!, reason: String!): ApprovalRequestType!
+
+  """Submit reactivating an account for approval (MC2)."""
+  reactivateUser(userId: ID!, reason: String!): ApprovalRequestType!
+
+  """Submit an MFA reset for approval (MC2)."""
+  resetUserMfa(userId: ID!, reason: String!): ApprovalRequestType!
+
+  """Submit granting a checker designation for approval."""
+  grantDesignation(userId: ID!, code: String!, reason: String!): ApprovalRequestType!
+
+  """Submit ending a checker designation for approval."""
+  endDesignation(userId: ID!, code: String!, reason: String!): ApprovalRequestType!
+
+  """
+  Deactivate an account immediately (removing access is not held for approval, A.5.18). Reactivation is MC2.
+  """
+  deactivateUser(userId: ID!, reason: String!): UserType!
   createEntity(data: EntityInput!): EntityType!
   createBoard(data: BoardInput!): BoardType!
-  appointMember(boardId: ID!, userId: ID!, position: String! = "MEMBER", isVoting: Boolean! = true, startDate: Date = null, appointmentReference: String! = ""): BoardMembershipType!
-  endMembership(membershipId: ID!, endDate: Date = null): BoardMembershipType!
+
+  """Submit an appointment for approval (MC3). Returns the pending request."""
+  appointMember(boardId: ID!, userId: ID!, reason: String!, position: String! = "MEMBER", isVoting: Boolean! = true, startDate: Date = null, endDate: Date = null, appointmentReference: String! = ""): ApprovalRequestType!
+
+  """Submit a change of position or voting right for approval (MC3)."""
+  changeMembership(membershipId: ID!, reason: String!, position: String = null, isVoting: Boolean = null, effectiveDate: Date = null): ApprovalRequestType!
+
+  """Submit a retirement (end of term) for approval (MC3)."""
+  endMembership(membershipId: ID!, reason: String!, endDate: Date = null): ApprovalRequestType!
   createMeeting(data: MeetingInput!): MeetingType!
   updateMeeting(id: ID!, data: MeetingUpdateInput!): MeetingType!
-  publishBoardPack(meetingId: ID!, reason: String = null): MeetingType!
+  publishBoardPack(meetingId: ID!, reason: String = null, lateReason: String = null): MeetingType!
   upsertAgendaItem(data: AgendaItemInput!, id: ID = null): AgendaItemType!
   reorderAgenda(meetingId: ID!, orderedIds: [ID!]!): [AgendaItemType!]!
   deleteAgendaItem(id: ID!): Boolean!
@@ -1171,6 +1359,7 @@ type Mutation {
   recordAttendance(meetingId: ID!, presentUserIds: [ID!]!): MeetingType!
   saveMinutes(meetingId: ID!, content: String!): MinutesType!
   setMinutesStatus(meetingId: ID!, status: String!): MinutesType!
+  submitMinutesForApproval(meetingId: ID!, reason: String!): MinutesType!
   createActionItem(data: ActionItemInput!): ActionItemType!
   updateActionItem(id: ID!, status: String = null, updateNote: String = null): ActionItemType!
   requestUploadUrl(fileName: String!, mimeType: String!, sizeBytes: Int!): UploadTicket!
@@ -1181,12 +1370,21 @@ type Mutation {
   deleteAnnotation(id: ID!): Boolean!
   archiveDocument(id: ID!): Boolean!
   setLegalHold(id: ID!, on: Boolean!): DocumentType!
+  requestLegalHoldRemoval(id: ID!, reason: String!): DocumentType!
   createFolder(name: String!, boardId: ID = null, parentId: ID = null, classification: String! = "INTERNAL"): FolderType!
-  approveDocumentDisposal(id: ID!): Boolean!
+  submitDocumentDisposal(id: ID!, reason: String!): DocumentType!
   createResolution(data: ResolutionInput!): ResolutionType!
-  openVoting(id: ID!, closesAt: DateTime = null): ResolutionType!
+
+  """
+  Open voting. MC9: a chair or secretary who did not draft the resolution opens it now; the drafter's call submits the opening for approval (reason required) and returns the resolution still in draft, with pendingApproval set.
+  """
+  openVoting(id: ID!, closesAt: DateTime = null, reason: String! = ""): ResolutionType!
   castVote(resolutionId: ID!, choice: String!, comment: String! = ""): VoteType!
   closeVoting(id: ID!, outcomeNote: String! = ""): ResolutionType!
+
+  """
+  Withdraw. MC9: the drafter's call submits the withdrawal for approval instead.
+  """
   withdrawResolution(id: ID!, reason: String!): ResolutionType!
   createObligation(data: ObligationInput!): RegulatoryObligationType!
   markObligationSubmitted(id: ID!, submittedOn: Date = null, evidenceDocumentId: ID = null, evidenceNote: String! = ""): RegulatoryObligationType!
@@ -1197,10 +1395,23 @@ type Mutation {
   recordGift(data: GiftInput!): GiftRegisterEntryType!
   decideGift(id: ID!, accepted: Boolean!): GiftRegisterEntryType!
   recordTraining(data: TrainingInput!): TrainingRecordType!
+  updateTraining(id: ID!, data: TrainingInput!): TrainingRecordType!
+  verifyTraining(id: ID!): TrainingRecordType!
+  rejectTraining(id: ID!, reason: String!): TrainingRecordType!
+  proposePolicyApproval(id: ID!, resolutionReference: String!): PolicyType!
+  approvePolicy(id: ID!): PolicyType!
+  rejectPolicyApproval(id: ID!, reason: String!): PolicyType!
   upsertRisk(data: RiskInput!, id: ID = null): RiskType!
   recordKri(kriId: ID!, periodEnd: Date!, value: Decimal!, commentary: String! = ""): KriType!
+  confirmKriReading(id: ID!): KriReadingType!
+  rejectKriReading(id: ID!, reason: String!): KriReadingType!
   recordCapitalPosition(data: CapitalInput!): CapitalPositionType!
+  confirmCapitalPosition(id: ID!): CapitalPositionType!
+  rejectCapitalPosition(id: ID!, reason: String!): CapitalPositionType!
   upsertPlacement(data: PlacementInput!, id: ID = null): ReinsurancePlacementType!
+  proposePlacementApproval(id: ID!, resolutionReference: String!): ReinsurancePlacementType!
+  approvePlacement(id: ID!): ReinsurancePlacementType!
+  rejectPlacementApproval(id: ID!, reason: String!): ReinsurancePlacementType!
   createEvaluation(boardId: ID!, title: String!, year: Int!, questions: [QuestionInput!]!, kind: String! = "BOARD", anonymous: Boolean! = true, closesAt: DateTime = null): EvaluationCycleType!
   updateEvaluation(cycleId: ID!, title: String = null, kind: String = null, anonymous: Boolean = null, closesAt: DateTime = null, questions: [QuestionInput!] = null): EvaluationCycleType!
   setEvaluationStatus(cycleId: ID!, status: String!): EvaluationCycleType!
@@ -1216,6 +1427,12 @@ type Mutation {
 
   """Verify the whole audit chain now and store the result."""
   recheckAuditChain: AuditChainStatus!
+  approveRequest(id: ID!, comment: String! = ""): ApprovalDecisionResult!
+  rejectRequest(id: ID!, reason: String!): ApprovalRequestType!
+  withdrawRequest(id: ID!, reason: String! = ""): ApprovalRequestType!
+
+  """Maker submits a new version; approval starts again (MC-R5)."""
+  resubmitRequest(id: ID!, reason: String = null): ApprovalRequestType!
 }
 
 type NotificationPreferences {
@@ -1261,6 +1478,9 @@ enum NotificationsNotificationKindEnum {
   """Security"""
   SECURITY
 
+  """Approval"""
+  APPROVAL
+
   """General"""
   GENERAL
 }
@@ -1288,6 +1508,17 @@ type PageInfo {
   limit: Int!
 }
 
+"""A change to this record that is awaiting a checker (MC-R2)."""
+type PendingApproval {
+  id: ID!
+  action: String!
+  actionTitle: String!
+  rule: String!
+  submittedAt: DateTime!
+  makerName: String!
+  summary: String!
+}
+
 input PlacementInput {
   entityId: ID!
   client: String!
@@ -1305,7 +1536,11 @@ input PlacementInput {
   placedPercent: Decimal! = "100"
 }
 
-"""Board-approved policy register with review cycle."""
+"""
+Board-approved policy register with review cycle.
+
+MC14: the APPROVED status is set only by the company secretary against a passed resolution.
+"""
 type PolicyType {
   id: UUID!
   title: String!
@@ -1319,6 +1554,20 @@ type PolicyType {
   requiresAttestation: Boolean!
   entity: EntityType!
   owner: UserType
+  approvalProposedAt: DateTime
+  boardApprovedAt: DateTime
+  approvalRejectedAt: DateTime
+  approvalRejectionReason: String!
+  approvalProposedBy: UserType
+  boardApprovedBy: UserType
+  approvalRejectedBy: UserType
+  approvingResolutionReference: String
+
+  """MC14: NONE, AWAITING_APPROVAL, RETURNED or APPROVED"""
+  boardApprovalStatus: String!
+  canProposeApproval: Boolean!
+  canApprove: Boolean!
+  canRejectApproval: Boolean!
   attestedByMe: Boolean!
   documentId: ID
 }
@@ -1330,6 +1579,9 @@ type Query {
   Administrators: every user. Others: people who share a current board seat with them.
   """
   users(search: String = null, role: String = null, activeOnly: Boolean! = true): [UserType!]!
+
+  """Maker-checker designations (codes and labels)."""
+  designationOptions: [DesignationOption!]!
   loginEvents(limit: Int! = 100): [LoginEventType!]!
   entities: [EntityType!]!
   myBoards: [BoardType!]!
@@ -1353,6 +1605,9 @@ type Query {
   conflictDeclarations(mineOnly: Boolean! = true): [ConflictDeclarationType!]!
   giftRegister(mineOnly: Boolean! = true): [GiftRegisterEntryType!]!
   trainingRecords(userId: ID = null): [TrainingRecordType!]!
+  trainingToVerify: [TrainingRecordType!]!
+  giftsToDecide: [GiftRegisterEntryType!]!
+  filingsToConfirm: [RegulatoryObligationType!]!
   fitAndProper: [FitAndProperType!]!
   complianceSummary: ComplianceSummary!
   risks(entityId: ID = null, category: String = null, status: String = "OPEN"): [RiskType!]!
@@ -1373,6 +1628,18 @@ type Query {
   dashboardStats: DashboardStats!
   systemSettings: SystemSettingsType!
   listOptions(listName: String!, includeInactive: Boolean! = false): [ListOptionType!]!
+
+  """
+  Items waiting for the viewer's decision: approval requests and native workflows.
+  """
+  approvalInbox: [ApprovalInboxItem!]!
+
+  """Number of items in approvalInbox (nav badge)."""
+  approvalInboxCount: Int!
+
+  """Requests the viewer submitted (as maker)."""
+  myApprovalRequests(status: String = null, limit: Int! = 100): [ApprovalRequestType!]!
+  approvalRequest(id: ID!): ApprovalRequestType!
 }
 
 input QuestionInput {
@@ -1412,6 +1679,7 @@ type RegulatoryObligationType {
   dueDate: Date!
   status: ComplianceRegulatoryObligationStatusEnum!
   submittedOn: Date
+  submittedAt: DateTime
 
   """e.g. regulator portal acknowledgement number"""
   evidenceNote: String!
@@ -1457,7 +1725,21 @@ type ReinsurancePlacementType {
   placedPercent: Decimal!
   status: RiskReinsurancePlacementStatusEnum!
   entity: EntityType!
+  approvalProposedAt: DateTime
+  boardApprovedAt: DateTime
+  approvalRejectedAt: DateTime
+  approvalRejectionReason: String!
+  approvalProposedBy: UserType
+  boardApprovedBy: UserType
+  approvalRejectedBy: UserType
   daysToExpiry: Int!
+  approvingResolutionReference: String
+
+  """MC14: NONE, AWAITING_APPROVAL, RETURNED or APPROVED"""
+  boardApprovalStatus: String!
+  canProposeApproval: Boolean!
+  canApprove: Boolean!
+  canRejectApproval: Boolean!
 }
 
 input ResolutionInput {
@@ -1506,8 +1788,20 @@ type ResolutionType {
   canManage: Boolean!
   draftedByMe: Boolean!
 
-  """Why the current user cannot open voting; null when they can."""
+  """
+  Why the current user can neither open voting nor submit the opening for approval; null when they can (the drafter submits, MC9).
+  """
   openBlockedReason: String
+
+  """
+  MC9: opening or withdrawing by this user needs a checker (they drafted it).
+  """
+  needsApproval: Boolean!
+
+  """
+  An MC9 request (open voting or withdraw) awaiting a checker; managers only.
+  """
+  pendingApproval: PendingApproval
 
   """Why the current user cannot close voting; null when they can."""
   closeBlockedReason: String
@@ -1824,7 +2118,19 @@ type TrainingRecordType {
   hours: Decimal!
   completedOn: Date!
   verified: Boolean!
+  submittedAt: DateTime!
+  verifiedAt: DateTime
+  rejectedAt: DateTime
+  rejectionReason: String!
   user: UserType!
+  verifiedBy: UserType
+  rejectedBy: UserType
+
+  """MC12: PENDING, REJECTED (returned to the director) or VERIFIED"""
+  verificationStatus: String!
+  canEdit: Boolean!
+  canVerify: Boolean!
+  canReject: Boolean!
 }
 
 scalar UUID
@@ -1856,11 +2162,6 @@ type UploadTicket {
   fileKey: String!
   headers: JSON!
   expiresInSeconds: Int!
-}
-
-type UserCredentialResult {
-  user: UserType!
-  oneTimePassword: String!
 }
 
 """Portal user: directors, company secretariat, executives, auditors."""
@@ -1902,6 +2203,17 @@ type UserType {
 
   """Visible to the user and administrators."""
   mustChangePassword: Boolean!
+
+  """Current maker-checker designations (codes, see designationOptions)."""
+  designations: [String!]!
+
+  """Designation labels, e.g. 'Group CEO'."""
+  designationLabels: [String!]!
+
+  """
+  Changes to this account awaiting approval (MC-R2). Administrators only.
+  """
+  pendingApprovals: [PendingApproval!]!
 }
 
 """Vote(id, resolution, voter, choice, comment, cast_at, receipt_hash)"""

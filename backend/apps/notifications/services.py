@@ -21,6 +21,7 @@ EMAIL_SUBJECTS = {
     Notification.Kind.COMPLIANCE: "Board Portal: you have a new compliance notification",
     Notification.Kind.RECORDS: "Board Portal: you have a new notification about records",
     Notification.Kind.SECURITY: "Board Portal: security notification",
+    Notification.Kind.APPROVAL: "Board Portal: you have a new notification about an approval",
     Notification.Kind.GENERAL: "Board Portal: you have a new notification",
 }
 

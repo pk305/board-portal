@@ -18,5 +18,5 @@ def flag_records_due_for_disposal():
     if count:
         for sec in get_user_model().objects.filter(role=Role.COMPANY_SECRETARY, is_active=True):
             notify(sec, "RECORDS", "Records due for disposal review",
-                   f"{count} document(s) have passed their retention period.", "/documents?retention=due")
+                   f"{count} document(s) have passed their retention period.", "/documents#disposal")
     return count

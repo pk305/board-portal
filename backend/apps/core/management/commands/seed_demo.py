@@ -37,7 +37,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import LoginEvent, User
+from apps.accounts.models import LoginEvent, User, UserDesignation
 from apps.audit.services import log_event
 from apps.compliance.models import (
     ConflictDeclaration,
@@ -63,6 +63,8 @@ MARKER_REFERENCE = "BRD/DEMO/Q4"  # the upcoming board meeting; its presence mea
 # email, first, last, role, director type, title, phone
 USERS = [
     ("admin@demo.local", "System", "Administrator", "SUPER_ADMIN", "NA", "Systems Administrator", "+254700000001"),
+    # A second system administrator, so MC1 checks on administrator accounts have a checker.
+    ("secadmin@demo.local", "Ian", "Waweru", "SUPER_ADMIN", "NA", "Information Security Officer", "+254700000020"),
     ("cosec@demo.local", "Wanjiku", "Mwangi", "COMPANY_SECRETARY", "NA", "Group Company Secretary", "+254700000002"),
     ("asst.cosec@demo.local", "Brian", "Ochieng", "COMPANY_SECRETARY", "NA", "Assistant Company Secretary", "+254700000003"),
     ("chair@demo.local", "Daniel", "Otieno", "CHAIR", "INED", "Board Chair", "+254700000004"),
@@ -78,6 +80,7 @@ USERS = [
     ("cro@demo.local", "Lucy", "Chebet", "EXECUTIVE", "NA", "Chief Risk Officer", "+254700000014"),
     ("actuary@demo.local", "Kevin", "Mbugua", "EXECUTIVE", "NA", "Chief Actuary", "+254700000015"),
     ("compliance@demo.local", "Ruth", "Nyambura", "EXECUTIVE", "NA", "Head of Compliance", "+254700000016"),
+    ("legal@demo.local", "Mercy", "Atieno", "EXECUTIVE", "NA", "Group Legal Counsel", "+254700000021"),
     ("cio@demo.local", "Dennis", "Kiplagat", "EXECUTIVE", "NA", "Chief Information Officer", "+254700000017"),
     ("auditor@demo.local", "Hellen", "Wairimu", "AUDITOR", "NA", "Head of Internal Audit", "+254700000018"),
     ("external.auditor@demo.local", "Janet", "Muthoni", "AUDITOR", "NA", "External Audit Partner", "+254700000019"),
@@ -85,6 +88,16 @@ USERS = [
     # A retired director: inactive login, past board term - shows history without granting access.
     ("former.director@demo.local", "George", "Maina", "DIRECTOR", "INED", "Former Director", ""),
 ]
+
+
+# Maker-checker designations (doc 02 "Maker-checker rules"): user key -> codes.
+DESIGNATIONS = {
+    "cosec": ["GROUP_COMPANY_SECRETARY"],
+    "ceo": ["GROUP_CEO"],
+    "legal": ["GROUP_LEGAL"],
+    "cfo": ["CFO"],
+    "cro": ["CRO"],
+}
 
 
 class Command(BaseCommand):
@@ -131,6 +144,7 @@ class Command(BaseCommand):
             ("compliance registers", self.seed_compliance),
             ("risk & capital", self.seed_risk),
             ("evaluations", self.seed_evaluations),
+            ("maker-checker approvals", self.seed_approvals),
             ("notifications, logins & audit trail", self.seed_activity),
         ]
         for label, fn in steps:
@@ -184,6 +198,10 @@ class Command(BaseCommand):
                 self.created_users += 1
             NotificationPreference.objects.get_or_create(user=user)
             self.users[email.split("@")[0]] = user
+        for key, codes in DESIGNATIONS.items():
+            for code in codes:
+                UserDesignation.objects.get_or_create(user=self.users[key], code=code, ended_at=None,
+                                                      defaults={"granted_by": self.users["admin"]})
 
     # ------------------------------------------------------------------ structure
 
@@ -718,7 +736,7 @@ class Command(BaseCommand):
             "THAT Catherine Wambui be appointed as an Independent Non-Executive Director with effect from the date of "
             "regulatory approval.", self.main, "APPOINTMENT", rtype="SPECIAL", method="IN_MEETING", meeting=M["brd_sp"],
             item_kw="Appointment", votes=[v for v in all_for if v[0] != "director3"])
-        res(f"RES/BRD/{year}/009", "Revised Investment Policy Statement",
+        self.ips_resolution = res(f"RES/BRD/{year}/009", "Revised Investment Policy Statement",
             "THAT the revised Investment Policy Statement, raising the offshore allocation limit to 15%, be approved.",
             self.main, "INVESTMENT", method="CIRCULAR", opens=-60, closes=-50, votes=all_for, docs=[L["invest_pol"]])
         res(f"RES/BRD/{year}/010", "Disposal of Westlands property",
@@ -810,6 +828,11 @@ class Command(BaseCommand):
                 approving_board=self.main, requires_attestation=attest, document=doc,
                 approved_on=t + timedelta(days=appr) if appr is not None else None,
                 next_review_on=t + timedelta(days=review) if review is not None else None, created_by=sec)
+            if code == "FIN-001":
+                # MC14: board approval linked to the passed circular resolution, recorded by the company secretary.
+                Policy.objects.filter(pk=p.pk).update(
+                    approving_resolution=self.ips_resolution, approval_proposed_by=self.u("cfo"),
+                    approval_proposed_at=self.at(appr - 3), board_approved_by=sec, board_approved_at=self.at(appr))
             if attest and status == "APPROVED":
                 for k in directors[: 4 + len(code) % 5]:
                     PolicyAttestation.objects.create(policy=p, user=self.u(k), policy_version=ver)
@@ -866,9 +889,13 @@ class Command(BaseCommand):
         for i, k in enumerate(directors):
             for j in range(1 + i % 3):
                 title, prov, topic, hrs = courses[(i + j) % len(courses)]
+                # MC12: the director records it; the company secretary verifies (only the first is verified).
+                done_on = t - timedelta(days=30 + 70 * j + 11 * i)
                 TrainingRecord.objects.create(user=self.u(k), title=title, provider=prov, topic=topic, hours=Decimal(hrs),
-                                              completed_on=t - timedelta(days=30 + 70 * j + 11 * i), verified=j == 0,
-                                              created_by=self.u("cosec"))
+                                              completed_on=done_on, verified=j == 0, created_by=self.u(k),
+                                              submitted_at=self.at(-(t - done_on).days + 2),
+                                              verified_by=self.u("cosec") if j == 0 else None,
+                                              verified_at=self.at(-20) if j == 0 else None)
 
         fp = [
             ("chair", self.hold, "APPROVED"), ("vicechair", self.hold, "APPROVED"), ("director1", self.hold, "APPROVED"),
@@ -938,8 +965,14 @@ class Command(BaseCommand):
             k = KeyRiskIndicator.objects.create(risk=by_code[code], name=name, unit=unit, amber_threshold=Decimal(amber),
                                                 red_threshold=Decimal(red), direction=direction, created_by=self.u("cro"))
             for q, v in zip(quarters, values):
+                # MC13: recorded by the CRO, confirmed by the CFO; the latest quarter stays draft.
+                recorded = self._recorded_at(q)
+                latest = q == quarters[-1]
                 KriReading.objects.create(kri=k, period_end=q, value=Decimal(v),
-                                          commentary="Breach escalated to ARC." if k.rag(Decimal(v)) == "RED" else "")
+                                          commentary="Breach escalated to ARC." if k.rag(Decimal(v)) == "RED" else "",
+                                          recorded_by=self.u("cro"), recorded_at=recorded,
+                                          confirmed_by=None if latest else self.u("cfo"),
+                                          confirmed_at=None if latest else recorded + timedelta(days=3))
 
         quarters = self.quarter_ends(8)
         # Demo figures only. The real measure and minimum for each entity are set under decision D1.
@@ -953,7 +986,13 @@ class Command(BaseCommand):
         }
         for ent, (measure, series) in capital.items():
             for q, (avail, req) in zip(quarters, series):
+                # MC13: recorded by the CFO, confirmed by the CRO; one draft (latest quarter, investments).
+                recorded = self._recorded_at(q)
+                draft = ent == self.inv_co and q == quarters[-1]
                 CapitalPosition.objects.create(
+                    recorded_by=self.u("cfo"), recorded_at=recorded,
+                    confirmed_by=None if draft else self.u("cro"),
+                    confirmed_at=None if draft else recorded + timedelta(days=3),
                     entity=ent, period_end=q, measure=measure, currency=ent.reporting_currency,
                     available_capital=Decimal(avail) * 10**6, required_capital=Decimal(req) * 10**6,
                     commentary="Headroom below the board's internal trigger of 130%." if avail / req < 1.3 else "",
@@ -986,6 +1025,10 @@ class Command(BaseCommand):
                 approving_resolution=self.ri_resolution if status == "PROPOSED" else None,
                 contract=self.library["cat_slip"] if ptype == "CAT_XOL" and status == "BOUND" else None,
                 created_by=self.u("ceo"))
+
+    def _recorded_at(self, period_end: date) -> datetime:
+        """Figures are recorded about two weeks after the period closes, never in the future."""
+        return min(self.at(-(self.today - period_end).days + 14, 10), self.now - timedelta(days=1))
 
     # ------------------------------------------------------------------ evaluations
 
@@ -1082,6 +1125,39 @@ class Command(BaseCommand):
         for d in getattr(self, "q4_papers", [])[:3]:
             log_event("DOCUMENT_VIEWED", actor=self.u("chair"), obj=d)
         log_event("CONFLICT_DECLARED", actor=self.u("director5"), metadata={"counterparty": "East Africa Re Brokers Ltd"})
+
+    # ------------------------------------------------------------------ approvals
+
+    def seed_approvals(self):
+        """A few maker-checker requests (W8): waiting, escalated, rejected and approved.
+
+        Goes through the real service so routing, audit and notifications match production.
+        Nothing here changes a demo login's password or role.
+        """
+        from apps.approvals import services as approvals
+        from apps.approvals.models import ApprovalRequest
+
+        u = self.u
+        # Approved: Head of Risk & Compliance designation, made by the administrator, checked by the ISO.
+        req = approvals.submit(u("admin"), "MC1_GRANT_DESIGNATION", u("compliance"), {"code": "HEAD_RISK_COMPLIANCE"},
+                               "Ruth takes over as Head of Risk & Compliance from 1 December.")
+        approvals.approve(u("secadmin"), req.pk, "Confirmed against the HR appointment letter.")
+        # Rejected and returned to the maker.
+        req = approvals.submit(u("asst.cosec"), "MC1_CHANGE_ROLE", u("vicechair"), {"role": "CHAIR"},
+                               "Vice chair to act as chair while the chair is on leave.")
+        approvals.reject(u("cosec"), req.pk, "Acting chair is recorded in the minutes; the role should not change.")
+        # Waiting for a checker.
+        approvals.submit(u("cosec"), "MC1_CREATE_USER", None, {
+            "email": "new.director@demo.local", "first_name": "Naomi", "last_name": "Kariuki", "role": "DIRECTOR",
+            "director_type": "INED", "title": "Independent Director", "phone": "+254700000030",
+        }, "Appointed by the group board on 28 November; needs access before the next meeting.")
+        approvals.submit(u("asst.cosec"), "MC2_RESET_MFA", u("director3"), {},
+                         "Director replaced her phone and cannot produce authenticator codes.")
+        # Waiting more than five working days, so the escalation job flags it to the Group Company Secretary.
+        old = approvals.submit(u("admin"), "MC1_CHANGE_ROLE", u("observer"), {"role": "AUDITOR"},
+                               "Regulator observer seat ends; reassign the login to the external audit team.")
+        ApprovalRequest.objects.filter(pk=old.pk).update(submitted_at=self.now - timedelta(days=12))
+        approvals.escalate_overdue(self.now)
 
     # ------------------------------------------------------------------ report
 

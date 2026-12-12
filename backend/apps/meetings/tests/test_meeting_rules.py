@@ -6,9 +6,13 @@ from datetime import timedelta
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from apps.accounts.models import User
+from apps.accounts.models import User, UserDesignation
 from apps.accounts.sessions import start_session
+from apps.approvals import registry
+from apps.approvals import services as approvals
 from apps.audit.models import AuditLog
+from apps.core.errors import PermissionDenied
+from apps.documents.models import Document
 from apps.core.models import SystemSettings
 from apps.entities.models import Board, BoardMembership, Entity
 from apps.meetings.models import AgendaItem, Attendance, Meeting, Minutes, MinutesVersion
@@ -131,7 +135,7 @@ class MeetingLifecycleTest(MeetingTestBase):
         self.assertEqual(log.metadata["old_status"], "SCHEDULED")
 
 
-class PackPublicationTest(MeetingTestBase):
+class PackBase(MeetingTestBase):
     def setUp(self):
         super().setUp()
         self.settings = SystemSettings.load()
@@ -140,12 +144,27 @@ class PackPublicationTest(MeetingTestBase):
         AgendaItem.objects.create(meeting=m, title="Opening", order=0)
         return m
 
+    def submit(self, m, reason=None, user=None):
+        return self.ok(PUBLISH, {"id": str(m.id), "r": reason}, user or self.sec)["publishBoardPack"]
+
+    def approve(self, m, checker=None):
+        req = approvals.pending_request_for(m, "MC8_PUBLISH_PACK")
+        self.assertIsNotNone(req)
+        return approvals.approve(checker or self.chair, req.pk)
+
+
+class PackPublicationTest(PackBase):
+    """W3 / MC8: the secretary submits the pack; it is published when the chair approves."""
+
     def test_only_from_scheduled(self):
         for status in ("DRAFT", "CANCELLED", "CONCLUDED", "MINUTES_APPROVED", "IN_PROGRESS", "PACK_PUBLISHED"):
             m = self.with_item(self.meeting(status=status))
             self.err(PUBLISH, {"id": str(m.id)}, self.sec)
         m = self.with_item(self.meeting())
-        self.assertEqual(self.ok(PUBLISH, {"id": str(m.id)}, self.sec)["publishBoardPack"]["status"], "PACK_PUBLISHED")
+        self.assertEqual(self.submit(m)["status"], "SCHEDULED")
+        self.approve(m)
+        m.refresh_from_db()
+        self.assertEqual(m.status, "PACK_PUBLISHED")
 
     def test_needs_agenda(self):
         self.assertIn("agenda item", self.err(PUBLISH, {"id": str(self.meeting().id)}, self.sec))
@@ -155,25 +174,122 @@ class PackPublicationTest(MeetingTestBase):
         self.settings.save()
         m = self.with_item(self.meeting(days_ahead=3))
         self.assertIn("at least 7 days", self.err(PUBLISH, {"id": str(m.id), "r": "Urgent"}, self.sec))
+        self.assertIsNone(approvals.pending_request_for(m))
 
     def test_late_allowed_with_reason(self):
         self.settings.late_pack_policy = "ALLOW_WITH_REASON"
         self.settings.save()
         m = self.with_item(self.meeting(days_ahead=3))
         self.assertIn("reason", self.err(PUBLISH, {"id": str(m.id), "r": "  "}, self.sec))
-        d = self.ok(PUBLISH, {"id": str(m.id), "r": "Regulator letter arrived late"}, self.sec)
-        self.assertEqual(d["publishBoardPack"]["latePublicationReason"], "Regulator letter arrived late")
+        self.submit(m, "Regulator letter arrived late")
+        req, _ = self.approve(m)
+        self.assertEqual(req.status, "APPROVED")
+        m.refresh_from_db()
+        self.assertEqual(m.late_publication_reason, "Regulator letter arrived late")
         log = AuditLog.objects.get(action="BOARD_PACK_PUBLISHED")
         self.assertEqual(log.metadata["reason"], "Regulator letter arrived late")
         self.assertTrue(log.metadata["late"])
+        self.assertEqual((log.actor, log.metadata["maker"], log.metadata["rule"]), (self.chair, "sec@example.com", "MC8"))
 
     def test_on_time_needs_no_reason(self):
         self.settings.late_pack_policy = "BLOCK"
         self.settings.pack_notice_days = 10
         self.settings.save()
         m = self.with_item(self.meeting(days_ahead=11))
-        d = self.ok(PUBLISH, {"id": str(m.id), "r": "ignored"}, self.sec)
-        self.assertEqual(d["publishBoardPack"]["latePublicationReason"], "")
+        self.submit(m, "ignored")
+        self.approve(m)
+        m.refresh_from_db()
+        self.assertEqual((m.status, m.late_publication_reason), ("PACK_PUBLISHED", ""))
+
+
+class PackMakerCheckerTest(PackBase):
+    """MC8 rules: maker != checker, apply-time checks, fallback routing, the meeting page state."""
+
+    STATE = "query($id:ID!){ meeting(id:$id){ status canPublishPack packApproval{ id rule actionTitle } } }"
+
+    def test_nothing_published_until_chair_approves(self):
+        m = self.with_item(self.meeting())
+        Document.objects.create(board=self.board, meeting=m, agenda_item=m.agenda_items.first(), title="Q4 accounts")
+        self.submit(m, "Pack ready")
+        m.refresh_from_db()
+        self.assertIsNone(m.pack_published_at)
+        self.assertFalse(Notification.objects.filter(kind="BOARD_PACK").exists())
+        state = self.ok(self.STATE, {"id": str(m.id)}, self.sec)["meeting"]
+        self.assertEqual((state["canPublishPack"], state["packApproval"]["rule"]), (False, "MC8"))
+        self.assertIsNone(self.ok(self.STATE, {"id": str(m.id)}, self.d1)["meeting"]["packApproval"])
+        req = approvals.pending_request_for(m)
+        # The papers go with the request; the checker sees the agenda.
+        self.assertEqual([d.title for d in req.supporting_documents.all()], ["Q4 accounts"])
+        rows = dict((label, new) for label, _old, new in registry.get(req.action).describe(req))
+        self.assertIn("Opening", rows["Agenda item 1"])
+        self.assertIn("1 paper", rows["Agenda item 1"])
+        # Only the chair checks; a member cannot, and the maker cannot.
+        self.assertEqual(list(approvals.checkers_for(req)), [self.chair])
+        with self.assertRaises(PermissionDenied):
+            approvals.approve(self.d1, req.pk)
+        with self.assertRaises(PermissionDenied):
+            approvals.approve(self.sec, req.pk)
+        approvals.approve(self.chair, req.pk)
+        m.refresh_from_db()
+        self.assertEqual(m.status, "PACK_PUBLISHED")
+        self.assertTrue(Notification.objects.filter(kind="BOARD_PACK", user=self.d1).exists())
+
+    def test_agenda_change_after_submission_needs_resubmission(self):
+        m = self.with_item(self.meeting())
+        self.submit(m)
+        AgendaItem.objects.create(meeting=m, title="Late item", order=1)
+        req, _ = self.approve(m)
+        self.assertEqual(req.status, "SUPERSEDED")
+        m.refresh_from_db()
+        self.assertEqual(m.status, "SCHEDULED")
+
+    def test_late_at_approval_under_block_fails(self):
+        self.settings.late_pack_policy = "BLOCK"
+        self.settings.save()
+        m = self.with_item(self.meeting(days_ahead=10))
+        self.submit(m)
+        self.settings.pack_notice_days = 14  # the meeting is now inside the notice period
+        self.settings.save()
+        req, _ = self.approve(m)
+        self.assertEqual(req.status, "FAILED")
+        self.assertIn("at least 14 days", req.decision_reason)
+        m.refresh_from_db()
+        self.assertEqual(m.status, "SCHEDULED")
+
+    def test_late_at_approval_without_reason_fails_under_allow(self):
+        self.settings.late_pack_policy = "ALLOW_WITH_REASON"
+        self.settings.save()
+        m = self.with_item(self.meeting(days_ahead=10))
+        self.submit(m)
+        self.settings.pack_notice_days = 14
+        self.settings.save()
+        req, _ = self.approve(m)
+        self.assertEqual(req.status, "FAILED")
+        self.assertIn("reason", req.decision_reason)
+
+    def test_chair_as_maker_routes_to_group_company_secretary(self):
+        gcs = User.objects.create_user("gcs@example.com", PW, first_name="Group", last_name="Cosec", role="COMPANY_SECRETARY")
+        ceo = User.objects.create_user("ceo@example.com", PW, first_name="Group", last_name="Ceo", role="EXECUTIVE")
+        UserDesignation.objects.create(user=gcs, code="GROUP_COMPANY_SECRETARY")
+        UserDesignation.objects.create(user=ceo, code="GROUP_CEO")
+        m = self.with_item(self.meeting())
+        self.submit(m, "Chair assembled it", user=self.chair)
+        req = approvals.pending_request_for(m)
+        self.assertTrue(approvals.is_fallback_routed(req))
+        self.assertEqual(list(approvals.checkers_for(req)), [gcs])
+        with self.assertRaises(PermissionDenied):
+            approvals.approve(self.chair, req.pk)
+        approvals.approve(gcs, req.pk)
+        m.refresh_from_db()
+        self.assertEqual(m.status, "PACK_PUBLISHED")
+
+    def test_no_chair_routes_to_fallback(self):
+        BoardMembership.objects.filter(user=self.chair).update(end_date=LONG_AGO)
+        ceo = User.objects.create_user("ceo@example.com", PW, role="EXECUTIVE")
+        UserDesignation.objects.create(user=ceo, code="GROUP_CEO")
+        m = self.with_item(self.meeting())
+        self.submit(m)
+        self.assertEqual(list(approvals.checkers_for(approvals.pending_request_for(m))), [ceo])
 
 
 class AgendaTest(MeetingTestBase):
@@ -321,3 +437,95 @@ class MinutesTest(MeetingTestBase):
         self.assertFalse(mins["canEdit"])
         self.assertEqual(len(self.ok(DETAIL, {"id": self.mid}, self.sec)["meeting"]["minutes"]["versions"]), 1)
         self.assertEqual(MinutesVersion.objects.count(), 1)
+
+
+SUBMIT_MIN = "mutation($id:ID!,$r:String!){ submitMinutesForApproval(meetingId:$id, reason:$r){ status pendingApproval{ id rule } } }"
+MIN_STATE = "query($id:ID!){ meeting(id:$id){ minutes{ status nextStatuses needsEscalatedApproval pendingApproval{ id } } } }"
+
+
+class MinutesEscalationTest(MeetingTestBase):
+    """MC5 with MC-R7: minutes the only chair wrote go to the Group Company Secretary (or Group CEO)."""
+
+    def setUp(self):
+        super().setUp()
+        self.m = self.meeting(status=Meeting.Status.CONCLUDED, days_ahead=-2)
+        self.mid = str(self.m.id)
+        self.gcs = User.objects.create_user("gcs@example.com", PW, first_name="Group", last_name="Cosec",
+                                            role="COMPANY_SECRETARY")
+        self.ceo = User.objects.create_user("ceo@example.com", PW, first_name="Group", last_name="Ceo", role="EXECUTIVE")
+        UserDesignation.objects.create(user=self.gcs, code="GROUP_COMPANY_SECRETARY")
+        UserDesignation.objects.create(user=self.ceo, code="GROUP_CEO")
+
+    def circulate(self, *writers):
+        for i, w in enumerate(writers or (self.sec,)):
+            self.ok(SAVE_MIN, {"id": self.mid, "c": f"text {i}"}, w)
+        for s in ("CHAIR_REVIEW", "CIRCULATED"):
+            self.ok(SET_MIN, {"id": self.mid, "s": s}, self.sec)
+        return Minutes.objects.get(meeting=self.m)
+
+    def test_chair_can_approve_directly_so_no_escalation(self):
+        self.circulate()
+        state = self.ok(MIN_STATE, {"id": self.mid}, self.sec)["meeting"]["minutes"]
+        self.assertFalse(state["needsEscalatedApproval"])
+        self.assertIn("directly", self.err(SUBMIT_MIN, {"id": self.mid, "r": "x"}, self.sec))
+
+    def test_chair_who_edited_routes_to_gcs(self):
+        minutes = self.circulate(self.sec, self.chair)
+        self.assertTrue(self.ok(MIN_STATE, {"id": self.mid}, self.sec)["meeting"]["minutes"]["needsEscalatedApproval"])
+        d = self.ok(SUBMIT_MIN, {"id": self.mid, "r": "Chair rewrote section 4"}, self.sec)["submitMinutesForApproval"]
+        self.assertEqual((d["status"], d["pendingApproval"]["rule"]), ("CIRCULATED", "MC5"))
+        req = approvals.pending_request_for(minutes)
+        self.assertEqual(list(approvals.checkers_for(req)), [self.gcs])
+        for person in (self.chair, self.sec):  # writers and the maker never check (MC-R1)
+            with self.assertRaises(PermissionDenied):
+                approvals.approve(person, req.pk)
+        approvals.approve(self.gcs, req.pk, "Adopted at the March meeting")
+        minutes.refresh_from_db()
+        self.m.refresh_from_db()
+        self.assertEqual((minutes.status, minutes.approved_by, self.m.status), ("APPROVED", self.gcs, "MINUTES_APPROVED"))
+        self.assertEqual(len(minutes.content_sha256), 64)
+        log = AuditLog.objects.get(action="MINUTES_APPROVED")
+        self.assertEqual((log.actor, log.metadata["rule"], log.metadata["escalated"]), (self.gcs, "MC5", True))
+
+    def test_gcs_who_wrote_routes_to_group_ceo(self):
+        BoardMembership.objects.create(board=self.board, user=self.gcs, position="SECRETARY", is_voting=False,
+                                       start_date=LONG_AGO)
+        minutes = self.circulate(self.gcs, self.chair)
+        self.ok(SUBMIT_MIN, {"id": self.mid, "r": "Chair edited"}, self.gcs)
+        req = approvals.pending_request_for(minutes)
+        self.assertEqual(list(approvals.checkers_for(req)), [self.ceo])
+
+    def test_returned_to_draft_makes_request_stale(self):
+        minutes = self.circulate(self.sec, self.chair)
+        self.ok(SUBMIT_MIN, {"id": self.mid, "r": "Chair edited"}, self.sec)
+        self.ok(SET_MIN, {"id": self.mid, "s": "DRAFT"}, self.sec)
+        req, _ = approvals.approve(self.gcs, approvals.pending_request_for(minutes).pk)
+        self.assertEqual(req.status, "SUPERSEDED")
+        minutes.refresh_from_db()
+        self.assertEqual(minutes.status, "DRAFT")
+
+    def test_inbox_lists_minutes_for_the_chair(self):
+        from apps.meetings.inbox import minutes_inbox
+
+        self.ok(SAVE_MIN, {"id": self.mid, "c": "text"}, self.sec)
+        self.ok(SET_MIN, {"id": self.mid, "s": "CHAIR_REVIEW"}, self.sec)
+        self.assertEqual([i.kind for i in minutes_inbox(self.chair)], ["MINUTES_REVIEW"])
+        self.assertEqual(minutes_inbox(self.d1), [])
+        self.ok(SET_MIN, {"id": self.mid, "s": "CIRCULATED"}, self.sec)
+        items = minutes_inbox(self.chair)
+        self.assertEqual([(i.kind, i.link) for i in items], [("MC5", f"/meetings/{self.mid}")])
+        self.assertIn("MC5", [i.kind for i in approvals.inbox_for(self.chair)])
+        self.assertEqual([i.kind for i in minutes_inbox(None)], ["MC5"])
+        # MC-R8: waiting too long is flagged once to the Group Company Secretary.
+        later = timezone.now() + timedelta(days=30)
+        self.assertGreaterEqual(approvals.escalate_overdue(now=later), 1)
+        self.assertTrue(Notification.objects.filter(user=self.gcs, title__contains="Approve minutes").exists())
+
+    def test_inbox_skips_minutes_the_chair_wrote(self):
+        from apps.meetings.inbox import minutes_inbox
+
+        self.circulate(self.sec, self.chair)
+        self.assertEqual(minutes_inbox(self.chair), [])
+        self.assertEqual(len(minutes_inbox(None)), 1)  # still escalated if nobody acts
+        self.ok(SUBMIT_MIN, {"id": self.mid, "r": "Chair edited"}, self.sec)
+        self.assertEqual(minutes_inbox(None), [])  # now an approval request, listed by the engine

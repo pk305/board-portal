@@ -186,11 +186,12 @@ class ConflictTest(ComplianceTestBase):
         self.assertNotIn("errors", r, r)
         self.assertIn(self.director, self.item.recused_users.all())
 
-    def test_chair_declaration_goes_to_vice_chair_or_secretary(self):
+    def test_chair_declaration_goes_to_vice_chair(self):
+        # MC4: the vice chair or the Group Company Secretary (see test_conflicts_filings_gifts_mc).
         c = self.declare(self.chair)
         self.assertIn("errors", self.gql(self.chair, REVIEW, {"id": str(c.id), "s": "NOTED"}))
+        self.assertIn("errors", self.gql(self.cosec, REVIEW, {"id": str(c.id), "s": "NOTED"}))  # board secretary
         self.assertNotIn("errors", self.gql(self.vice, REVIEW, {"id": str(c.id), "s": "NOTED"}))
-        self.assertNotIn("errors", self.gql(self.cosec, REVIEW, {"id": str(c.id), "s": "CLEARED"}))
 
     def test_managers_see_declarations_they_decide(self):
         c = self.declare(self.director)

@@ -19,7 +19,21 @@ class RiskAdmin(admin.ModelAdmin):
 class PlacementAdmin(admin.ModelAdmin):
     list_display = ["name", "client", "entity", "placement_type", "line_of_business", "inception_date", "expiry_date", "status"]
     list_filter = ["placement_type", "status", "entity"]
+    # MC14 is applied through the portal only (proposal, then the company secretary's check).
+    readonly_fields = ["status", "approving_resolution", "approval_proposed_by", "approval_proposed_at", "board_approved_by",
+                       "board_approved_at", "approval_rejected_by", "approval_rejected_at", "approval_rejection_reason"]
 
 
-admin.site.register(CapitalPosition)
-admin.site.register(KriReading)
+FIGURE_READONLY = ["recorded_by", "recorded_at", "confirmed_by", "confirmed_at", "rejected_by", "rejected_at", "rejection_reason"]
+
+
+@admin.register(CapitalPosition)
+class CapitalPositionAdmin(admin.ModelAdmin):
+    list_display = ["entity", "period_end", "available_capital", "required_capital", "confirmed_at"]
+    readonly_fields = FIGURE_READONLY  # MC13 confirmation happens in the portal only
+
+
+@admin.register(KriReading)
+class KriReadingAdmin(admin.ModelAdmin):
+    list_display = ["kri", "period_end", "value", "confirmed_at"]
+    readonly_fields = FIGURE_READONLY

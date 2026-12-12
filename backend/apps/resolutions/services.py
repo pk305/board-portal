@@ -132,18 +132,49 @@ def _is_drafter(resolution: Resolution, user) -> bool:
     return resolution.created_by_id is not None and resolution.created_by_id == user.pk
 
 
-def open_blocked_reason(resolution: Resolution, user) -> str | None:
-    if not can_manage_board(user, resolution.board_id):
-        return "Only the chair or secretary of this board can open voting."
+def is_drafter(resolution: Resolution, user) -> bool:
+    return _is_drafter(resolution, user)
+
+
+def open_state_error(resolution: Resolution) -> str | None:
+    """Why voting cannot open on this resolution, whoever asks (M06-R6, D3, M06-R1)."""
     if resolution.status != Resolution.Status.DRAFT:
         return "Only draft resolutions can be opened."
-    if _is_drafter(resolution, user):
-        return "You drafted this resolution, so another chair or secretary must open voting (MC9)."
     reason = method_disabled_reason(resolution.method)
     if reason:
         return reason
     if not _live_eligible_user_ids(resolution).exists():
         return "There are no eligible voters on this board."
+    return None
+
+
+def withdraw_state_error(resolution: Resolution) -> str | None:
+    if resolution.status in {Resolution.Status.PASSED, Resolution.Status.FAILED}:
+        return "Closed resolutions cannot be withdrawn."
+    if resolution.status == Resolution.Status.WITHDRAWN:
+        return "This resolution has already been withdrawn."
+    return None
+
+
+def _pending_mc9(resolution: Resolution, code: str):
+    from apps.approvals.services import pending_request_for
+
+    return pending_request_for(resolution, code)
+
+
+def open_blocked_reason(resolution: Resolution, user, direct: bool = False) -> str | None:
+    """Why `user` cannot open voting. MC9: the drafter submits the opening for approval instead
+    of opening it (`direct=False` asks "may they open or submit?", `direct=True` "may they open now?")."""
+    from .approval_actions import OPEN_VOTING
+
+    if not can_manage_board(user, resolution.board_id):
+        return "Only the chair or secretary of this board can open voting."
+    if direct and _is_drafter(resolution, user):
+        return "You drafted this resolution, so another chair or secretary must open voting (MC9)."
+    if reason := open_state_error(resolution):
+        return reason
+    if direct and _pending_mc9(resolution, OPEN_VOTING) is not None:
+        return "The drafter's request to open voting is awaiting approval; approve or reject it in Approvals."
     return None
 
 
@@ -155,15 +186,17 @@ def close_blocked_reason(resolution: Resolution, user) -> str | None:
     return None
 
 
-def withdraw_blocked_reason(resolution: Resolution, user) -> str | None:
+def withdraw_blocked_reason(resolution: Resolution, user, direct: bool = False) -> str | None:
+    from .approval_actions import WITHDRAW
+
     if not can_manage_board(user, resolution.board_id):
         return "Only the chair or secretary of this board can withdraw a resolution."
-    if resolution.status in {Resolution.Status.PASSED, Resolution.Status.FAILED}:
-        return "Closed resolutions cannot be withdrawn."
-    if resolution.status == Resolution.Status.WITHDRAWN:
-        return "This resolution has already been withdrawn."
-    if _is_drafter(resolution, user):
+    if reason := withdraw_state_error(resolution):
+        return reason
+    if direct and _is_drafter(resolution, user):
         return "You drafted this resolution, so another chair or secretary must withdraw it (MC9)."
+    if direct and _pending_mc9(resolution, WITHDRAW) is not None:
+        return "The drafter's request to withdraw is awaiting approval; approve or reject it in Approvals."
     return None
 
 
@@ -194,32 +227,41 @@ def _notify_users(users, title: str, body: str, link: str):
 
 # --------------------------------------------------------------------------- actions
 
+def apply_open(r: Resolution, actor, closes_at: datetime | None = None, audit: dict | None = None) -> None:
+    """Open voting on a locked resolution: state rules, closing time (WD3), voter snapshot (M06-R1, W5 step 4)."""
+    if reason := open_state_error(r):
+        raise ValidationFailed(reason)
+    now = timezone.now()
+    closes_at = closes_at or r.closes_at
+    if r.method == Resolution.Method.CIRCULAR:
+        cfg = SystemSettings.load()
+        limit = now + timedelta(days=cfg.circular_resolution_max_days)
+        if closes_at is None:
+            closes_at = limit
+        elif closes_at > limit:
+            raise ValidationFailed(f"A circular resolution may stay open for at most "
+                                   f"{cfg.circular_resolution_max_days} days (decision WD3).")
+    if closes_at is not None and closes_at <= now:
+        raise ValidationFailed("The closing time must be in the future.")
+    r.status = Resolution.Status.OPEN
+    r.opens_at = now
+    r.closes_at = closes_at
+    r.save(update_fields=["status", "opens_at", "closes_at", "updated_at"])
+    snapshot_eligible_voters(r)
+    log_event("VOTING_OPENED", actor=actor, obj=r, metadata={"eligible": r.eligible_voters.count(), **(audit or {})})
+    # W5 step 3: only the eligible (non-recused) voters are asked to vote.
+    _notify_users(r.eligible_voters.all(), f"Your vote is requested: {r.reference}", r.title, f"/resolutions/{r.id}")
+
+
 def open_voting(resolution: Resolution, user, closes_at: datetime | None = None) -> Resolution:
+    """A chair or secretary who did not draft the resolution opens voting directly (MC9 is met:
+    the drafter and the opener differ). The drafter goes through the MC9_OPEN_VOTING request."""
     with transaction.atomic():
         r = Resolution.objects.select_for_update(of=("self",)).select_related("board").get(pk=resolution.pk)
-        reason = open_blocked_reason(r, user)
+        reason = open_blocked_reason(r, user, direct=True)
         if reason:
             _raise(reason)
-        now = timezone.now()
-        closes_at = closes_at or r.closes_at
-        if r.method == Resolution.Method.CIRCULAR:
-            cfg = SystemSettings.load()
-            limit = now + timedelta(days=cfg.circular_resolution_max_days)
-            if closes_at is None:
-                closes_at = limit
-            elif closes_at > limit:
-                raise ValidationFailed(f"A circular resolution may stay open for at most "
-                                       f"{cfg.circular_resolution_max_days} days (decision WD3).")
-        if closes_at is not None and closes_at <= now:
-            raise ValidationFailed("The closing time must be in the future.")
-        r.status = Resolution.Status.OPEN
-        r.opens_at = now
-        r.closes_at = closes_at
-        r.save(update_fields=["status", "opens_at", "closes_at", "updated_at"])
-        snapshot_eligible_voters(r)
-        log_event("VOTING_OPENED", actor=user, obj=r, metadata={"eligible": r.eligible_voters.count()})
-        # W5 step 3: only the eligible (non-recused) voters are asked to vote.
-        _notify_users(r.eligible_voters.all(), f"Your vote is requested: {r.reference}", r.title, f"/resolutions/{r.id}")
+        apply_open(r, user, closes_at)
     resolution.refresh_from_db()
     return resolution
 
@@ -257,19 +299,25 @@ def close(resolution: Resolution, actor=None, outcome_note: str = "", lapsed: bo
     return t
 
 
+def apply_withdraw(r: Resolution, actor, reason: str, audit: dict | None = None) -> None:
+    if blocked := withdraw_state_error(r):
+        raise ValidationFailed(blocked)
+    r.status = Resolution.Status.WITHDRAWN
+    r.outcome_note = reason.strip()
+    r.closed_at = timezone.now()
+    r.save(update_fields=["status", "outcome_note", "closed_at", "updated_at"])
+    log_event("RESOLUTION_WITHDRAWN", actor=actor, obj=r, metadata={"reason": r.outcome_note, **(audit or {})})
+
+
 def withdraw(resolution: Resolution, user, reason: str) -> Resolution:
     if not reason.strip():
         raise ValidationFailed("A reason is required to withdraw a resolution.")
     with transaction.atomic():
         r = Resolution.objects.select_for_update().get(pk=resolution.pk)
-        blocked = withdraw_blocked_reason(r, user)
+        blocked = withdraw_blocked_reason(r, user, direct=True)
         if blocked:
             _raise(blocked)
-        r.status = Resolution.Status.WITHDRAWN
-        r.outcome_note = reason.strip()
-        r.closed_at = timezone.now()
-        r.save(update_fields=["status", "outcome_note", "closed_at", "updated_at"])
-        log_event("RESOLUTION_WITHDRAWN", actor=user, obj=r, metadata={"reason": r.outcome_note})
+        apply_withdraw(r, user, reason)
     resolution.refresh_from_db()
     return resolution
 

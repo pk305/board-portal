@@ -1,0 +1,6 @@
+fragment PendingRecordApproval on PendingApproval {
+  id
+  actionTitle
+  makerName
+  submittedAt
+}

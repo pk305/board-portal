@@ -102,37 +102,36 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="grid min-h-screen lg:grid-cols-2">
+    <main {...anim("fadeIn", 0, 600, "grid min-h-screen lg:grid-cols-2")}>
       <section aria-label="Acentria Group board portal"
         className="relative order-last flex flex-col overflow-hidden bg-ink-soft px-[clamp(28px,3vw,40px)] pt-10 pb-8 text-white lg:order-none">
-        <div aria-hidden="true" {...anim("fadeIn", 0, 1600, "pointer-events-none absolute top-[38%] left-1/2 size-[720px] -translate-1/2 bg-[radial-gradient(closest-side,rgba(209,31,62,.2),rgba(209,31,62,0))]")} />
-        <div {...anim("fadeInRight", 200, 1400, "pointer-events-none absolute top-[12%] -right-[38%] h-[116%]")}>
+        <div className="pointer-events-none absolute top-[12%] -right-[38%] h-[116%]">
           <BrandMarkOutline className="h-full w-auto opacity-[.14]" />
         </div>
 
-        <div {...anim("fadeInDown", 100, 800, "relative z-10 self-start")}>
+        <div className="relative z-10 self-start">
           <Logo variant="light" className="h-[46px] w-auto" />
         </div>
         <div className="relative z-10 grid flex-1 place-items-center py-6 lg:min-h-[280px]">
-          <div {...anim("zoomIn", 250, 900, "w-full max-w-[440px] lg:max-w-[560px]")}>
+          <div className="w-full max-w-[440px] lg:max-w-[560px]">
             <BoardroomArt className="h-auto w-full" />
           </div>
         </div>
-        <div {...anim("fadeInUp", 450, 800, "relative z-10 max-w-[440px]")}>
+        <div className="relative z-10 max-w-[440px]">
           <p className="font-sans text-xs font-normal uppercase tracking-[0.16em] text-brand-bright">Board portal</p>
           <h1 className="mt-2.5 font-sans text-2xl leading-[1.12] font-normal tracking-[-0.02em] text-balance sm:text-[clamp(28px,2.6vw,38px)]">
             Secure governance for the group&apos;s boards and committees.
           </h1>
           <div className="mt-[22px] h-[3px] w-16 bg-brand" />
         </div>
-        <p {...anim("fadeIn", 700, 800, "relative z-10 mt-10 text-[13px] text-[#8c8c8c]")}>Restricted system. Access is logged and monitored.</p>
+        <p className="relative z-10 mt-10 text-[13px] text-[#8c8c8c]">Restricted system. Access is logged and monitored.</p>
       </section>
 
       <section className="flex items-center justify-center p-8">
         <div className="w-full max-w-sm">
           <Logo className="mb-8 h-12 w-auto lg:hidden" />
           {step.kind === "password" && (
-            <form onSubmit={onPassword} {...anim("fadeInUp", 150, 700, "space-y-4")}>
+            <form onSubmit={onPassword} className="space-y-4">
               <h2 className="text-xl font-extrabold">Sign in</h2>
               <Field label="Email">
                 <Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -150,7 +149,7 @@ export default function LoginPage() {
           )}
 
           {step.kind === "change-password" && (
-            <form onSubmit={onNewPassword} {...anim("fadeInRight", 0, 500, "space-y-4")}>
+            <form onSubmit={onNewPassword} className="space-y-4">
               <h2 className="flex items-center gap-2 text-xl font-extrabold">
                 <Icon name="verified_user" className="h-5 w-5 text-brand" /> Choose a new password
               </h2>
@@ -174,7 +173,7 @@ export default function LoginPage() {
           )}
 
           {(step.kind === "mfa" || step.kind === "enrol") && (
-            <form onSubmit={onCode} {...anim("fadeInRight", 0, 500, "space-y-4")}>
+            <form onSubmit={onCode} className="space-y-4">
               <h2 className="flex items-center gap-2 text-xl font-extrabold">
                 <Icon name="verified_user" className="h-5 w-5 text-brand" /> Two-step verification
               </h2>
