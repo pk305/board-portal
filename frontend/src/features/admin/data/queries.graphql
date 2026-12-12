@@ -1,0 +1,10 @@
+query Users($search: String, $activeOnly: Boolean! = false) {
+  users(search: $search, activeOnly: $activeOnly) {
+    ...UserFields
+    isActive
+    mfaEnabled
+    lastLogin
+    isLocked
+    mustChangePassword
+  }
+}

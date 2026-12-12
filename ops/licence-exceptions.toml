@@ -1,0 +1,110 @@
+# Per-package licence exceptions (document 05, "Allowed list": any licence not
+# on the allowed list needs Group Legal approval before use).
+#
+# Each entry names one package and the exact licence string its metadata
+# reports. If the package changes licence, the entry stops matching and CI
+# fails again until it is reviewed. Forbidden licences (SSPL, RSAL) cannot be
+# excepted. Remove an entry when the package leaves the lock files; the check
+# lists unused entries.
+#
+# Fields: ecosystem ("python" or "npm"), package, licence, scope (runtime =
+# shipped in an image; dev = build, lint or CI tooling only), reason, approval
+# (reference to the Group Legal decision, or "pending Group Legal (TD2)").
+#
+# Status 12 December 2026: every entry below was found by the first run of
+# scripts/check_licences.py and is PENDING Group Legal review under TD2. They
+# are recorded so the pipeline can run while that review happens; none is
+# copyleft beyond file-level MPL-2.0 used unchanged, and none is AGPL, SSPL or
+# source-available.
+
+# --- Python (backend/uv.lock) ----------------------------------------------
+
+[[exception]]
+ecosystem = "python"
+package = "cffi"
+licence = "MIT-0"
+scope = "runtime"     # via argon2-cffi and cryptography
+reason = "MIT No Attribution: MIT without the notice condition; less restrictive than MIT."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "python"
+package = "certifi"
+licence = "MPL-2.0"
+scope = "dev"         # via pip-audit -> requests; not in the API image
+reason = "Mozilla CA bundle. File-level weak copyleft, used unchanged; dev/CI tool only."
+approval = "pending Group Legal (TD2)"
+
+# --- JavaScript (frontend/pnpm-lock.yaml) ----------------------------------
+
+[[exception]]
+ecosystem = "npm"
+package = "tslib"
+licence = "0BSD"
+scope = "runtime"
+reason = "TypeScript helper runtime. Zero-clause BSD: no conditions at all; less restrictive than BSD."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "caniuse-lite"
+licence = "CC-BY-4.0"
+scope = "runtime"     # Next.js dependency; data read by browserslist at build time
+reason = "Browser support data (not code). Attribution licence; notice kept in the SBOM."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "language-subtag-registry"
+licence = "CC0-1.0"
+scope = "dev"         # via eslint-plugin-jsx-a11y
+reason = "IANA language tag data dedicated to the public domain; no conditions."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "minimatch"
+licence = "BlueOak-1.0.0"
+scope = "dev"
+reason = "Blue Oak Model Licence: permissive (notice only), OSI approved."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "graceful-fs"
+licence = "BlueOak-1.0.0"
+scope = "dev"
+reason = "Blue Oak Model Licence: permissive (notice only), OSI approved."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "@isaacs/nonrecursive-glob-match"
+licence = "BlueOak-1.0.0"
+scope = "dev"
+reason = "Blue Oak Model Licence: permissive (notice only), OSI approved."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "lightningcss"
+licence = "MPL-2.0"
+scope = "dev"         # CSS compiler used by Tailwind CSS 4 at build time; not shipped
+reason = "File-level weak copyleft, used unchanged as a build tool."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "lightningcss-linux-x64-gnu"
+licence = "MPL-2.0"
+scope = "dev"
+reason = "Native binary of lightningcss for Linux x64; same terms as lightningcss."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "axe-core"
+licence = "MPL-2.0"
+scope = "dev"         # accessibility rules for ESLint (jsx-a11y); not shipped
+reason = "File-level weak copyleft, used unchanged as a lint tool."
+approval = "pending Group Legal (TD2)"

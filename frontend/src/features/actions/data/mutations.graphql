@@ -1,0 +1,7 @@
+mutation UpdateActionItem($id: ID!, $status: String, $note: String) {
+  updateActionItem(id: $id, status: $status, updateNote: $note) {
+    id
+    status
+    updateNote
+  }
+}

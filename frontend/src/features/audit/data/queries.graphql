@@ -1,0 +1,41 @@
+query AuditLogs(
+  $action: String
+  $actorEmail: String
+  $objectType: String
+  $objectId: String
+  $dateFrom: DateTime
+  $dateTo: DateTime
+  $offset: Int! = 0
+  $limit: Int! = 50
+) {
+  auditChainStatus {
+    ...AuditChainStatusFields
+  }
+  auditLogs(
+    action: $action
+    actorEmail: $actorEmail
+    objectType: $objectType
+    objectId: $objectId
+    dateFrom: $dateFrom
+    dateTo: $dateTo
+    offset: $offset
+    limit: $limit
+  ) {
+    items {
+      id
+      at
+      actorEmail
+      action
+      objectType
+      objectId
+      objectRepr
+      ipAddress
+      hash
+    }
+    pageInfo {
+      total
+      offset
+      limit
+    }
+  }
+}

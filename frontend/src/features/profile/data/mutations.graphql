@@ -1,0 +1,19 @@
+mutation ChangePassword($current: String!, $next: String!) {
+  changePassword(currentPassword: $current, newPassword: $next) {
+    ok
+    message
+  }
+}
+
+mutation LogoutEverywhere {
+  logoutEverywhere {
+    ok
+  }
+}
+
+mutation AcceptPrivacyNotice {
+  acceptPrivacyNotice {
+    id
+    privacyNoticeAcceptedAt
+  }
+}

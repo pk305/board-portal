@@ -1,0 +1,39 @@
+query Documents($boardId: ID, $meetingId: ID, $docType: String, $search: String) {
+  documents(boardId: $boardId, meetingId: $meetingId, docType: $docType, search: $search) {
+    id
+    title
+    docType
+    classification
+    allowDownload
+    canDownload
+    readByMe
+    updatedAt
+    retentionUntil
+    legalHold
+    author {
+      id
+      fullName
+    }
+    currentVersion {
+      id
+      versionNumber
+      fileName
+      mimeType
+      sizeBytes
+    }
+  }
+}
+
+query Annotations($versionId: ID!) {
+  annotations(versionId: $versionId) {
+    id
+    page
+    note
+    sharedWithBoard
+    createdAt
+    user {
+      id
+      fullName
+    }
+  }
+}

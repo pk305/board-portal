@@ -1,0 +1,28 @@
+mutation CastVote($resolutionId: ID!, $choice: String!, $comment: String! = "") {
+  castVote(resolutionId: $resolutionId, choice: $choice, comment: $comment) {
+    id
+    choice
+    receiptHash
+  }
+}
+
+mutation OpenVoting($id: ID!, $closesAt: DateTime) {
+  openVoting(id: $id, closesAt: $closesAt) {
+    id
+    status
+  }
+}
+
+mutation CloseVoting($id: ID!, $outcomeNote: String! = "") {
+  closeVoting(id: $id, outcomeNote: $outcomeNote) {
+    id
+    status
+  }
+}
+
+mutation WithdrawResolution($id: ID!, $reason: String!) {
+  withdrawResolution(id: $id, reason: $reason) {
+    id
+    status
+  }
+}

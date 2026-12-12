@@ -1,0 +1,11 @@
+query ActionItems($includeDone: Boolean! = false) {
+  myActionItems(includeDone: $includeDone) {
+    id
+    title
+    description
+    dueDate
+    status
+    updateNote
+    meetingId
+  }
+}

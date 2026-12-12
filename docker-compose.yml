@@ -1,0 +1,195 @@
+# Board Portal - local development and test stack.
+#
+#   cp backend/.env.example backend/.env   # set the secrets (see README)
+#   docker compose up --build
+#
+# DEVELOPMENT AND TEST ONLY. Every credential in this file is a dev-only value
+# for synthetic data (document 05, "Object storage for development and
+# test"). Production runs in a Kenyan data centre (document 04, P3 and AD1)
+# with secrets from the secret store, never from this file.
+#
+# Images are pinned to a version AND a digest; "latest" is never used
+# (document 05, "Container images"). To update one, resolve the new digest with
+#   docker buildx imagetools inspect <image>:<tag>
+# and change the tag and the digest together.
+#
+# Only the API (8000), web (3000) and object storage (9000/9001) are published,
+# and only on 127.0.0.1. Postgres and Redis are reachable from the other
+# containers only; to reach them from the host while debugging, add e.g.
+# `ports: ["127.0.0.1:55432:5432"]` locally, never a bare "5432:5432".
+
+name: board-portal
+
+x-dev-storage-credentials:
+  # DEV-ONLY object storage credentials. Not the well-known MinIO defaults,
+  # which config/settings/prod.py refuses. Override in a local .env next to
+  # this file if you like; never reuse them anywhere else.
+  - &dev-storage-user ${DEV_STORAGE_USER:-board-portal-dev}
+  - &dev-storage-password ${DEV_STORAGE_PASSWORD:-dev-only-synthetic-data-storage-pw}
+
+x-api: &api
+  # One image for migrate, api, worker and beat (only the command differs).
+  image: board-portal-api:dev
+  build: ./backend
+  env_file:
+    # Secrets (DJANGO_SECRET_KEY, JWT_SIGNING_KEY, FIELD_ENCRYPTION_KEY, ...).
+    - path: ./backend/.env
+      required: true
+  environment:
+    # The image defaults to config.settings.prod, which refuses unsafe
+    # settings at start-up. The values below point it at the containers.
+    DATABASE_URL: postgres://portal:portal@db:5432/portal   # DEV-ONLY
+    REDIS_URL: redis://redis:6379/0
+    DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api
+    STORAGE_BUCKET: board-portal
+    STORAGE_ENDPOINT_URL: http://minio:9000
+    STORAGE_PUBLIC_ENDPOINT_URL: http://localhost:9000   # must match web PUBLIC_STORAGE_URL (CSP)
+    STORAGE_ACCESS_KEY: *dev-storage-user
+    STORAGE_SECRET_KEY: *dev-storage-password
+    # No STORAGE_REGION: the local store does not need one, and no default
+    # region is assumed anywhere (document 04, P3).
+    # DEV-ONLY: no SMTP relay locally, so mail goes to the container log.
+    EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
+    EMAIL_ALLOW_NON_SMTP: "true"
+    DEFAULT_FROM_EMAIL: Board Portal <board-portal@dev.localhost>   # DEV-ONLY
+    # DEV-ONLY: compose serves plain HTTP on 127.0.0.1, so no HTTPS redirect
+    # (this also turns off HSTS and secure cookies). Never set in production.
+    DJANGO_SECURE_SSL_REDIRECT: "false"
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio-init:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  db:
+    # PostgreSQL 16.16 (PostgreSQL Licence), multi-arch index digest, resolved 2026-12-12.
+    image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    environment:
+      POSTGRES_DB: portal
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: portal   # DEV-ONLY (kept so existing pgdata volumes still work)
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portal -d portal"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    # Redis 8.12.2 under AGPL-3.0, used unchanged as a separate internal
+    # service that users never reach (document 05, "Job queue licence").
+    # Redis 7.4-7.8 are not open source and must not be used.
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    # S3-compatible object storage for DEVELOPMENT AND TEST ONLY (synthetic
+    # data). OPEN DECISION Q12 (docs/gap-analysis-2026-12-11.md, owner Group
+    # Legal, TD2): MinIO is AGPL-3.0 and document 05 allows AGPL only for
+    # Redis. Kept unchanged until Group Legal decides; do not swap it here.
+    # MinIO Inc. no longer publishes minio/minio images to Docker Hub or
+    # quay.io, so this is the dated release RELEASE.2026-08-04T00-00-00Z of
+    # MinIO as rebuilt by the pgsty/minio community fork (upstream binaries,
+    # minisign-verified in its Dockerfile.release). linux/amd64 only.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: *dev-storage-user           # DEV-ONLY
+      MINIO_ROOT_PASSWORD: *dev-storage-password   # DEV-ONLY
+    ports:
+      - "127.0.0.1:9000:9000"   # browsers fetch pre-signed URLs here
+      - "127.0.0.1:9001:9001"   # console
+    volumes: [miniodata:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  minio-init:
+    # Creates the private bucket once; the same pinned image carries `mc`.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MC_HOST_local: http://${DEV_STORAGE_USER:-board-portal-dev}:${DEV_STORAGE_PASSWORD:-dev-only-synthetic-data-storage-pw}@minio:9000
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        set -e;
+        mc mb --ignore-existing local/board-portal;
+        mc anonymous set none local/board-portal;
+        mc ilm rule ls local/board-portal 2>/dev/null | grep -q watermarked/
+        || mc ilm rule add --expire-days 1 --prefix watermarked/ local/board-portal
+    restart: "no"
+
+  migrate:
+    <<: *api
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+
+  api:
+    <<: *api
+    command:
+      - sh
+      - -c
+      - python manage.py collectstatic --noinput && exec gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 4
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      # Readiness: database, Redis and object storage (GET /ready/).
+      # GET /health/ is liveness only.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready/', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 20s
+
+  worker:
+    <<: *api
+    command: ["celery", "-A", "config", "worker", "-l", "info"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  beat:
+    <<: *api
+    command: ["celery", "-A", "config", "beat", "-l", "info"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    # One image for every environment: no build args; the server reads its
+    # configuration at run time (document 04, P6) and exits at start-up if
+    # PUBLIC_API_URL, PUBLIC_STORAGE_URL or GRAPHQL_INTERNAL_URL is missing.
+    image: board-portal-web:dev
+    build: ./frontend
+    environment:
+      PUBLIC_API_URL: http://localhost:8000
+      PUBLIC_GRAPHQL_URL: http://localhost:8000/graphql/   # optional; defaults to ${PUBLIC_API_URL}/graphql/
+      PUBLIC_STORAGE_URL: http://localhost:9000
+      GRAPHQL_INTERNAL_URL: http://api:8000/graphql/
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  miniodata:

@@ -1,0 +1,3 @@
+reference,entity,board,title,meeting_type,status,starts_at,ends_at,location,virtual_link,classification,notes
+BRD/2026/01,Example Group,Group Board,Group Board - Q1 2026,ORDINARY,MINUTES_APPROVED,2026-03-12 09:00,2026-03-12 13:00,Board Room,,RESTRICTED,
+BRD/2027/01,Example Group,Group Board,Group Board - Q1 2027,ORDINARY,SCHEDULED,2027-03-18 09:00,2027-03-18 13:00,Board Room,,RESTRICTED,

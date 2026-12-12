@@ -1,0 +1,28 @@
+mutation DocumentLink($documentId: ID!, $download: Boolean! = false) {
+  documentLink(documentId: $documentId, download: $download) {
+    url
+    expiresInSeconds
+    watermarked
+  }
+}
+
+mutation RequestUpload($fileName: String!, $mimeType: String!, $sizeBytes: Int!) {
+  requestUploadUrl(fileName: $fileName, mimeType: $mimeType, sizeBytes: $sizeBytes) {
+    uploadUrl
+    fileKey
+    headers
+  }
+}
+
+mutation CreateDocument($data: DocumentInput!) {
+  createDocument(data: $data) {
+    id
+    title
+  }
+}
+
+mutation AddAnnotation($versionId: ID!, $note: String!, $page: Int!, $shared: Boolean!) {
+  addAnnotation(versionId: $versionId, note: $note, page: $page, sharedWithBoard: $shared) {
+    id
+  }
+}

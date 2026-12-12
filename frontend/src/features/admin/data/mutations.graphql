@@ -1,0 +1,47 @@
+mutation CreateUser($data: CreateUserInput!) {
+  createUser(data: $data) {
+    oneTimePassword
+    user {
+      ...UserFields
+    }
+  }
+}
+
+mutation SetUserActive($userId: ID!, $active: Boolean!) {
+  setUserActive(userId: $userId, active: $active) {
+    id
+    isActive
+  }
+}
+
+mutation ResetUserPassword($userId: ID!) {
+  resetUserPassword(userId: $userId) {
+    oneTimePassword
+    user {
+      id
+      fullName
+      mustChangePassword
+      isLocked
+    }
+  }
+}
+
+mutation ChangeUserRole($userId: ID!, $role: String!) {
+  changeUserRole(userId: $userId, role: $role) {
+    id
+    role
+  }
+}
+
+mutation UnlockUser($userId: ID!) {
+  unlockUser(userId: $userId) {
+    id
+    isLocked
+  }
+}
+
+mutation ResetUserMfa($userId: ID!) {
+  resetUserMfa(userId: $userId) {
+    ok
+  }
+}

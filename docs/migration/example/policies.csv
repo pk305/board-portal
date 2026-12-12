@@ -1,0 +1,2 @@
+entity,title,code,status,version,approved_on,next_review_on,approving_board,owner_email,requires_attestation,file
+Example Group,Information Security Policy,POL-ICT-001,APPROVED,2.1,2026-03-12,2027-03-12,Group Board,samuel.kato@acentria.example,Y,files/policies/information-security-policy.pdf

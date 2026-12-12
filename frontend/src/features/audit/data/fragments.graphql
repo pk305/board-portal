@@ -1,0 +1,7 @@
+fragment AuditChainStatusFields on AuditChainStatus {
+  ok
+  firstBrokenId
+  checkedAt
+  recordsChecked
+  scheduled
+}

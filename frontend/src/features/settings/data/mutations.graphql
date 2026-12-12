@@ -1,0 +1,5 @@
+mutation UpdateSystemSettings($data: UpdateSystemSettingsInput!) {
+  updateSystemSettings(data: $data) {
+    ...SystemSettingsFields
+  }
+}

@@ -1,0 +1,11 @@
+fragment UserFields on UserType {
+  id
+  email
+  fullName
+  initials
+  firstName
+  lastName
+  role
+  directorType
+  title
+}

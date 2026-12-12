@@ -1,0 +1,18 @@
+# Build context for the web image: sources and the lock file only.
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+npm-debug.log*
+.pnpm-debug.log*
+# Never bake local configuration or secrets into the image (runtime env only)
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+.git
+.vscode
+.idea

@@ -1,0 +1,10 @@
+query Me {
+  me {
+    ...UserFields
+    mfaEnabled
+    phone
+    timezone
+    lastLogin
+    privacyNoticeAcceptedAt
+  }
+}

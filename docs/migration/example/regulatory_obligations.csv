@@ -1,0 +1,2 @@
+entity,regulator,title,due_date,frequency,status,submitted_on,legal_reference,owner_email,oversight_board,evidence_note,penalty_note
+Example Brokers,IRA,Quarterly return Q1 2026,2026-04-30,QUARTERLY,SUBMITTED,2026-04-28,Insurance Act,samuel.kato@acentria.example,,IRA-ACK-2026-0412,

@@ -1,0 +1,17 @@
+fragment SystemSettingsFields on SystemSettingsType {
+  sessionIdleTimeoutMinutes
+  loginMaxFailedAttempts
+  loginLockoutMinutes
+  mfaRequired
+  mfaEnforcedByServer
+  effectiveMfaRequired
+  packNoticeDays
+  latePackPolicy
+  inMeetingVoteRequiresQuorum
+  circularResolutionMaxDays
+  electronicVotesAllowed
+  circularResolutionsAllowed
+  checkerEscalationWorkingDays
+  updatedAt
+  updatedByName
+}

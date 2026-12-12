@@ -1,0 +1,36 @@
+query Dashboard {
+  dashboardStats {
+    upcomingMeetings
+    pendingVotes
+    openActionItems
+    overdueActionItems
+    unreadPapers
+    pendingAttestations
+    unreadNotifications
+  }
+  meetings(upcoming: true) {
+    id
+    title
+    startsAt
+    location
+    status
+    board {
+      id
+      name
+    }
+    myRsvp
+  }
+  pendingVotes {
+    id
+    reference
+    title
+    closesAt
+    boardName
+  }
+  myActionItems {
+    id
+    title
+    dueDate
+    status
+  }
+}

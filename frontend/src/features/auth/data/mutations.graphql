@@ -1,0 +1,43 @@
+mutation Login($email: String!, $password: String!) {
+  login(email: $email, password: $password) {
+    accessToken
+    refreshToken
+    mfaRequired
+    mfaEnrolmentRequired
+    mfaToken
+    passwordChangeRequired
+    passwordChangeToken
+    user {
+      ...UserFields
+    }
+  }
+}
+
+mutation VerifyMfa($mfaToken: String!, $code: String!) {
+  verifyMfa(mfaToken: $mfaToken, code: $code) {
+    accessToken
+    refreshToken
+    passwordChangeRequired
+    passwordChangeToken
+    user {
+      ...UserFields
+    }
+  }
+}
+
+mutation BeginMfaEnrolment($mfaToken: String!) {
+  beginMfaEnrolmentWithChallenge(mfaToken: $mfaToken) {
+    otpauthUri
+    secret
+  }
+}
+
+mutation CompletePasswordChange($token: String!, $newPassword: String!) {
+  completePasswordChange(passwordChangeToken: $token, newPassword: $newPassword) {
+    accessToken
+    refreshToken
+    user {
+      ...UserFields
+    }
+  }
+}

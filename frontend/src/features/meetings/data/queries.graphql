@@ -1,0 +1,150 @@
+query Meetings($boardId: ID, $upcoming: Boolean) {
+  meetings(boardId: $boardId, upcoming: $upcoming) {
+    id
+    reference
+    title
+    meetingType
+    status
+    startsAt
+    endsAt
+    location
+    virtualLink
+    myRsvp
+    board {
+      id
+      name
+      kind
+      entity {
+        id
+        shortName
+        name
+      }
+    }
+  }
+}
+
+query MeetingDetail($id: ID!) {
+  meeting(id: $id) {
+    id
+    reference
+    title
+    meetingType
+    status
+    startsAt
+    endsAt
+    location
+    virtualLink
+    classification
+    packPublishedAt
+    latePublicationReason
+    packPublicationLate
+    latePackPolicy
+    canManage
+    canPublishPack
+    nextStatuses
+    quorumConfirmed
+    myRsvp
+    board {
+      id
+      name
+      quorumPercent
+    }
+    agenda {
+      id
+      number
+      title
+      description
+      itemType
+      durationMinutes
+      isConfidential
+      presenter {
+        id
+        fullName
+      }
+      documents {
+        id
+        title
+        docType
+        classification
+        readByMe
+        canDownload
+        currentVersion {
+          id
+          versionNumber
+          fileName
+          sizeBytes
+        }
+      }
+      children {
+        id
+        number
+        title
+        itemType
+      }
+    }
+    attendance {
+      id
+      rsvp
+      mode
+      attended
+      apologyNote
+      user {
+        id
+        fullName
+        initials
+        title
+      }
+    }
+    minutes {
+      id
+      status
+      version
+      content
+      approvedAt
+      updatedAt
+      nextStatuses
+      canEdit
+      draftedBy {
+        id
+        fullName
+      }
+      approvedBy {
+        id
+        fullName
+      }
+    }
+    actionItems {
+      id
+      title
+      dueDate
+      status
+      owner {
+        id
+        fullName
+      }
+    }
+  }
+}
+
+query MyBoards {
+  myBoards {
+    id
+    name
+    kind
+    entity {
+      id
+      name
+      shortName
+    }
+    members {
+      id
+      position
+      user {
+        id
+        fullName
+        initials
+        directorType
+      }
+    }
+  }
+}

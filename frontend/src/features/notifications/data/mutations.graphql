@@ -1,0 +1,9 @@
+mutation MarkRead($ids: [ID!]) {
+  markNotificationsRead(ids: $ids)
+}
+
+mutation SetEmailNotifications($enabled: Boolean!) {
+  setEmailNotifications(enabled: $enabled) {
+    emailEnabled
+  }
+}

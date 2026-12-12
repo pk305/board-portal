@@ -1,0 +1,80 @@
+query Compliance {
+  complianceSummary {
+    obligationsDue30Days
+    obligationsOverdue
+    policiesDueForReview
+    pendingAttestations
+    openConflicts
+    myTrainingHoursThisYear
+  }
+  regulatoryObligations {
+    id
+    regulator
+    title
+    dueDate
+    daysToDue
+    status
+    frequency
+    entity {
+      id
+      shortName
+      name
+    }
+    owner {
+      id
+      fullName
+    }
+    evidenceNote
+    evidenceConfirmedAt
+    canSubmit
+    canConfirm
+  }
+  policies {
+    id
+    code
+    title
+    version
+    status
+    nextReviewOn
+    requiresAttestation
+    attestedByMe
+  }
+  conflictDeclarations(mineOnly: true) {
+    id
+    kind
+    nature
+    counterparty
+    description
+    status
+    createdAt
+  }
+  conflictsToDecide: conflictDeclarations(mineOnly: false) {
+    id
+    kind
+    nature
+    counterparty
+    description
+    status
+    createdAt
+    canDecide
+    user {
+      id
+      fullName
+    }
+  }
+  giftRegister(mineOnly: false) {
+    id
+    direction
+    counterparty
+    description
+    value
+    currency
+    date
+    accepted
+    canDecide
+    user {
+      id
+      fullName
+    }
+  }
+}

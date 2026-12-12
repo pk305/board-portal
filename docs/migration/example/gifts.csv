@@ -1,0 +1,2 @@
+email,direction,counterparty,description,value,currency,date,decision,decided_by_email,decided_on
+peter.otieno@acentria.example,RECEIVED,Example Re Ltd,Dinner at renewal meeting,15000.00,KES,2026-02-10,ACCEPTED,grace.achieng@acentria.example,2026-02-12

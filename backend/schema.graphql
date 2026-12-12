@@ -1,0 +1,1917 @@
+"""login event | outcome"""
+enum AccountsLoginEventOutcomeEnum {
+  """Success"""
+  SUCCESS
+
+  """Bad Password"""
+  BAD_PASSWORD
+
+  """Bad Mfa"""
+  BAD_MFA
+
+  """Locked"""
+  LOCKED
+
+  """Inactive"""
+  INACTIVE
+}
+
+"""user | director type"""
+enum AccountsUserDirectorTypeEnum {
+  """Independent non-executive"""
+  INED
+
+  """Non-executive"""
+  NED
+
+  """Executive"""
+  ED
+
+  """Not a director"""
+  NA
+}
+
+"""user | role"""
+enum AccountsUserRoleEnum {
+  """System administrator"""
+  SUPER_ADMIN
+
+  """Company secretary"""
+  COMPANY_SECRETARY
+
+  """Board chair"""
+  CHAIR
+
+  """Director"""
+  DIRECTOR
+
+  """Executive / management"""
+  EXECUTIVE
+
+  """Auditor"""
+  AUDITOR
+
+  """Observer"""
+  OBSERVER
+}
+
+input ActionItemInput {
+  meetingId: ID!
+  title: String!
+  ownerId: ID!
+  dueDate: Date!
+  description: String! = ""
+  agendaItemId: ID = null
+}
+
+"""
+ActionItem(id, created_at, updated_at, created_by, meeting, agenda_item, title, description, owner, due_date, status, completed_at, update_note)
+"""
+type ActionItemType {
+  id: UUID!
+  title: String!
+  description: String!
+  owner: UserType!
+  dueDate: Date!
+  status: MeetingsActionItemStatusEnum!
+  completedAt: DateTime
+  updateNote: String!
+  meetingId: ID!
+}
+
+input AgendaItemInput {
+  meetingId: ID!
+  title: String!
+  order: Int! = 0
+  number: String! = ""
+  description: String! = ""
+  itemType: String! = "DISCUSSION"
+  presenterId: ID = null
+  durationMinutes: Int! = 15
+  isConfidential: Boolean! = false
+  parentId: ID = null
+}
+
+"""
+AgendaItem(id, created_at, updated_at, created_by, meeting, parent, order, number, title, description, item_type, presenter, duration_minutes, is_confidential)
+"""
+type AgendaItemType {
+  id: UUID!
+  order: Int!
+
+  """Display number, e.g. 4.2"""
+  number: String!
+  title: String!
+  description: String!
+  itemType: MeetingsAgendaItemItemTypeEnum!
+  durationMinutes: Int!
+
+  """Restricted to voting members only"""
+  isConfidential: Boolean!
+  presenter: UserType
+  children: [AgendaItemType!]!
+  documents: [DocumentType!]!
+}
+
+"""Director's notes on a paper. Private by default."""
+type AnnotationType {
+  id: UUID!
+  page: Int!
+  x: Float
+  y: Float
+  highlightedText: String!
+  note: String!
+  sharedWithBoard: Boolean!
+  createdAt: DateTime!
+  user: UserType!
+}
+
+input AnswerInput {
+  questionId: ID!
+  rating: Int = null
+  text: String! = ""
+}
+
+"""
+Attendance(id, created_at, updated_at, created_by, meeting, user, rsvp, mode, attended, apology_note, is_guest)
+"""
+type AttendanceType {
+  id: UUID!
+  user: UserType!
+  rsvp: MeetingsAttendanceRsvpEnum!
+  mode: MeetingsAttendanceModeEnum!
+
+  """Recorded by the secretary at the meeting"""
+  attended: Boolean
+  apologyNote: String!
+  isGuest: Boolean!
+}
+
+type AuditChainStatus {
+  ok: Boolean!
+  firstBrokenId: Int
+  checkedAt: DateTime!
+  recordsChecked: Int!
+  scheduled: Boolean!
+}
+
+type AuditLogPage {
+  items: [AuditLogType!]!
+  pageInfo: PageInfo!
+}
+
+"""
+Append-only, hash-chained audit trail.
+
+ISO/IEC 27001:2022 A.8.15 (logging) and A.5.28 (collection of evidence).
+Each record stores the SHA-256 of the previous record, so any edit or
+deletion breaks the chain and is detected by `verify_chain()`.
+"""
+type AuditLogType {
+  id: ID!
+  actorEmail: String!
+  action: String!
+  objectType: String!
+  objectId: String!
+  objectRepr: String!
+  metadata: JSON!
+  ipAddress: String
+  at: DateTime!
+  hash: String!
+}
+
+type AuthPayload {
+  accessToken: String
+  refreshToken: String
+  mfaRequired: Boolean!
+  mfaEnrolmentRequired: Boolean!
+  mfaToken: String
+  passwordChangeRequired: Boolean!
+  passwordChangeToken: String
+  user: UserType
+}
+
+input BoardInput {
+  entityId: ID!
+  name: String!
+  kind: String! = "MAIN_BOARD"
+  parentBoardId: ID = null
+  mandate: String! = ""
+  quorumPercent: Int! = 50
+}
+
+"""
+BoardMembership(id, created_at, updated_at, created_by, board, user, position, is_voting, start_date, end_date, appointment_reference, regulator_approved_on)
+"""
+type BoardMembershipType {
+  id: UUID!
+  user: UserType!
+  position: EntitiesBoardMembershipPositionEnum!
+  isVoting: Boolean!
+  startDate: Date!
+  endDate: Date
+
+  """Resolution / regulator approval ref"""
+  appointmentReference: String!
+  regulatorApprovedOn: Date
+  isCurrent: Boolean!
+  boardId: ID!
+}
+
+"""A main board or a board committee."""
+type BoardType {
+  id: UUID!
+  name: String!
+
+  """Code from the COMMITTEE_KIND list (core.ListOption)"""
+  kind: String!
+
+  """Summary of the terms of reference / charter"""
+  mandate: String!
+  quorumPercent: Int!
+  minMeetingsPerYear: Int!
+  isActive: Boolean!
+  entity: EntityType!
+  parentBoard: BoardType
+  committees: [BoardType!]!
+  kindLabel: String!
+  members: [BoardMembershipType!]!
+}
+
+input CapitalInput {
+  entityId: ID!
+  periodEnd: Date!
+  availableCapital: Decimal!
+  requiredCapital: Decimal!
+  measure: String! = "Minimum capital"
+  minimumRatioPercent: Decimal! = "100"
+  currency: String! = "KES"
+  commentary: String! = ""
+}
+
+"""
+An entity's capital against its regulator's requirement for one period (M07-R4).
+
+The measure and minimum per entity are set under decision D1 (IRA for the brokers,
+CMA for Acentria Investments).
+"""
+type CapitalPositionType {
+  id: UUID!
+  periodEnd: Date!
+
+  """e.g. IRA minimum capital, CMA liquid capital"""
+  measure: String!
+  currency: String!
+  availableCapital: Decimal!
+
+  """Regulatory requirement"""
+  requiredCapital: Decimal!
+  minimumRatioPercent: Decimal!
+  commentary: String!
+  entity: EntityType!
+  ratioPercent: Decimal!
+  compliant: Boolean!
+}
+
+"""conflict declaration | kind"""
+enum ComplianceConflictDeclarationKindEnum {
+  """Annual general declaration"""
+  ANNUAL
+
+  """Specific agenda item"""
+  AGENDA_ITEM
+
+  """Ad-hoc"""
+  AD_HOC
+}
+
+"""conflict declaration | nature"""
+enum ComplianceConflictDeclarationNatureEnum {
+  """Financial interest"""
+  FINANCIAL
+
+  """Other directorship"""
+  DIRECTORSHIP
+
+  """Related party / family"""
+  RELATED_PARTY
+
+  """Client, broker, reinsurer or service provider"""
+  CLIENT_OR_INTERMEDIARY
+
+  """Other"""
+  OTHER
+}
+
+"""conflict declaration | status"""
+enum ComplianceConflictDeclarationStatusEnum {
+  """Declared"""
+  DECLARED
+
+  """Noted - may participate"""
+  NOTED
+
+  """Recused from item"""
+  RECUSED
+
+  """No longer applicable"""
+  CLEARED
+}
+
+"""fit and proper assessment | status"""
+enum ComplianceFitAndProperAssessmentStatusEnum {
+  """Pending"""
+  PENDING
+
+  """Submitted"""
+  SUBMITTED
+
+  """Approved"""
+  APPROVED
+
+  """Rejected"""
+  REJECTED
+
+  """Expired"""
+  EXPIRED
+}
+
+"""gift register entry | direction"""
+enum ComplianceGiftRegisterEntryDirectionEnum {
+  """Received"""
+  RECEIVED
+
+  """Given"""
+  GIVEN
+}
+
+"""policy | status"""
+enum CompliancePolicyStatusEnum {
+  """Draft"""
+  DRAFT
+
+  """Approved"""
+  APPROVED
+
+  """Under Review"""
+  UNDER_REVIEW
+
+  """Retired"""
+  RETIRED
+}
+
+"""regulatory obligation | frequency"""
+enum ComplianceRegulatoryObligationFrequencyEnum {
+  """One Off"""
+  ONE_OFF
+
+  """Monthly"""
+  MONTHLY
+
+  """Quarterly"""
+  QUARTERLY
+
+  """Semi Annual"""
+  SEMI_ANNUAL
+
+  """Annual"""
+  ANNUAL
+}
+
+"""regulatory obligation | status"""
+enum ComplianceRegulatoryObligationStatusEnum {
+  """Upcoming"""
+  UPCOMING
+
+  """In Progress"""
+  IN_PROGRESS
+
+  """Submitted"""
+  SUBMITTED
+
+  """Overdue"""
+  OVERDUE
+
+  """Waived"""
+  WAIVED
+}
+
+type ComplianceSummary {
+  obligationsDue30Days: Int!
+  obligationsOverdue: Int!
+  policiesDueForReview: Int!
+  pendingAttestations: Int!
+  openConflicts: Int!
+  myTrainingHoursThisYear: Decimal!
+}
+
+"""Declarations of interest - annual and per agenda item."""
+type ConflictDeclarationType {
+  id: UUID!
+  kind: ComplianceConflictDeclarationKindEnum!
+  nature: ComplianceConflictDeclarationNatureEnum!
+  counterparty: String!
+  description: String!
+  status: ComplianceConflictDeclarationStatusEnum!
+  periodYear: Int
+  reviewedAt: DateTime
+  createdAt: DateTime!
+  user: UserType!
+  reviewedBy: UserType
+  agendaItemId: ID
+  canDecide: Boolean!
+}
+
+input ConflictInput {
+  description: String!
+  nature: String! = "OTHER"
+  kind: String! = "AD_HOC"
+  counterparty: String! = ""
+  boardId: ID = null
+  agendaItemId: ID = null
+}
+
+input CreateUserInput {
+  email: String!
+  firstName: String!
+  lastName: String!
+  role: String!
+  directorType: String! = "NA"
+  title: String! = ""
+  phone: String! = ""
+}
+
+type DashboardStats {
+  upcomingMeetings: Int!
+  pendingVotes: Int!
+  openActionItems: Int!
+  overdueActionItems: Int!
+  unreadPapers: Int!
+  pendingAttestations: Int!
+  unreadNotifications: Int!
+}
+
+"""Date (isoformat)"""
+scalar Date
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+"""Decimal (fixed-point)"""
+scalar Decimal
+
+"""Who opened/downloaded what - read receipts for the secretary (A.8.15)."""
+type DocumentAccessLogType {
+  id: ID!
+  user: UserType!
+  action: DocumentsDocumentAccessLogActionEnum!
+  at: DateTime!
+}
+
+input DocumentInput {
+  title: String!
+  file: FileInput!
+  docType: String! = "BOARD_PAPER"
+  classification: String! = "CONFIDENTIAL"
+  description: String! = ""
+  boardId: ID = null
+  folderId: ID = null
+  meetingId: ID = null
+  agendaItemId: ID = null
+  allowDownload: Boolean! = false
+  watermark: Boolean! = true
+  retentionUntil: Date = null
+}
+
+"""
+Document(id, created_at, updated_at, created_by, deleted_at, board, folder, meeting, agenda_item, title, description, doc_type, classification, author, current_version, allow_download, watermark, retention_until, legal_hold, disposal_approved_at, disposal_approved_by)
+"""
+type DocumentType {
+  id: UUID!
+  title: String!
+  description: String!
+  docType: DocumentsDocumentDocTypeEnum!
+  classification: DocumentsDocumentClassificationEnum!
+
+  """If false, view-only in the secure viewer"""
+  allowDownload: Boolean!
+  watermark: Boolean!
+
+  """Empty = retain permanently"""
+  retentionUntil: Date
+  legalHold: Boolean!
+  disposalApprovedAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  author: UserType
+  currentVersion: DocumentVersionType
+  versions: [DocumentVersionType!]!
+  meetingId: ID
+  boardId: ID
+  agendaItemId: ID
+  canDownload: Boolean!
+  readByMe: Boolean!
+}
+
+"""
+DocumentVersion(id, created_at, updated_at, created_by, document, version_number, file_key, file_name, mime_type, size_bytes, sha256, change_note, page_count)
+"""
+type DocumentVersionType {
+  id: UUID!
+  versionNumber: Int!
+  fileName: String!
+  mimeType: String!
+  sizeBytes: Int!
+
+  """Integrity checksum (A.8.24)"""
+  sha256: String!
+  changeNote: String!
+  pageCount: Int
+  createdAt: DateTime!
+  createdBy: UserType
+}
+
+"""document access log | action"""
+enum DocumentsDocumentAccessLogActionEnum {
+  """View"""
+  VIEW
+
+  """Download"""
+  DOWNLOAD
+
+  """Print"""
+  PRINT
+}
+
+"""document | classification"""
+enum DocumentsDocumentClassificationEnum {
+  """Public"""
+  PUBLIC
+
+  """Internal"""
+  INTERNAL
+
+  """Confidential"""
+  CONFIDENTIAL
+
+  """Strictly confidential (board only)"""
+  RESTRICTED
+}
+
+"""document | doc type"""
+enum DocumentsDocumentDocTypeEnum {
+  """Board paper"""
+  BOARD_PAPER
+
+  """Consolidated board pack"""
+  BOARD_PACK
+
+  """Signed minutes"""
+  MINUTES
+
+  """Signed resolution"""
+  RESOLUTION
+
+  """Board / committee charter"""
+  CHARTER
+
+  """Policy"""
+  POLICY
+
+  """Financial statements / management accounts"""
+  FINANCIAL_STATEMENT
+
+  """Actuarial report"""
+  ACTUARIAL_REPORT
+
+  """Regulatory return"""
+  REGULATORY_RETURN
+
+  """Reinsurance placement slip / contract"""
+  REINSURANCE_TREATY
+
+  """Internal / external audit report"""
+  AUDIT_REPORT
+
+  """Risk report"""
+  RISK_REPORT
+
+  """Director induction material"""
+  INDUCTION
+
+  """Other"""
+  OTHER
+}
+
+"""folder | classification"""
+enum DocumentsFolderClassificationEnum {
+  """Public"""
+  PUBLIC
+
+  """Internal"""
+  INTERNAL
+
+  """Confidential"""
+  CONFIDENTIAL
+
+  """Strictly confidential (board only)"""
+  RESTRICTED
+}
+
+type DownloadLink {
+  url: String!
+  expiresInSeconds: Int!
+  watermarked: Boolean!
+}
+
+"""board membership | position"""
+enum EntitiesBoardMembershipPositionEnum {
+  """Chair"""
+  CHAIR
+
+  """Vice chair"""
+  VICE_CHAIR
+
+  """Member"""
+  MEMBER
+
+  """Secretary"""
+  SECRETARY
+
+  """Standing invitee"""
+  INVITEE
+}
+
+input EntityInput {
+  name: String!
+  entityType: String!
+  shortName: String! = ""
+  registrationNumber: String! = ""
+  country: String! = "KE"
+  reportingCurrency: String! = "KES"
+  regulator: String! = ""
+  licenceNumber: String! = ""
+  licenceExpiry: Date = null
+  parentId: ID = null
+}
+
+"""
+A legal entity in the group: holding company, brokers, actuarial, investments, technology.
+"""
+type EntityType {
+  id: UUID!
+  name: String!
+  shortName: String!
+
+  """Code from the ENTITY_TYPE list (core.ListOption)"""
+  entityType: String!
+  registrationNumber: String!
+
+  """ISO 3166-1 alpha-2"""
+  country: String!
+
+  """ISO 4217"""
+  reportingCurrency: String!
+
+  """e.g. IRA Kenya, CMA, IRA Uganda"""
+  regulator: String!
+  licenceNumber: String!
+  licenceExpiry: Date
+
+  """MM-DD"""
+  financialYearEnd: String!
+  ownershipPercent: Decimal
+  isActive: Boolean!
+  parent: EntityType
+  boards: [BoardType!]!
+  entityTypeLabel: String!
+}
+
+"""
+EvaluationCycle(id, created_at, updated_at, created_by, board, title, kind, year, anonymous, status, opens_at, closes_at)
+"""
+type EvaluationCycleType {
+  id: UUID!
+  title: String!
+  kind: EvaluationsEvaluationCycleKindEnum!
+  year: Int!
+  anonymous: Boolean!
+  status: EvaluationsEvaluationCycleStatusEnum!
+  opensAt: DateTime
+  closesAt: DateTime
+  createdAt: DateTime!
+  questions: [EvaluationQuestionType!]!
+  boardId: ID!
+  boardName: String!
+  canManage: Boolean!
+  responseCount: Int!
+  submittedByMe: Boolean!
+  completionPercent: Float!
+}
+
+"""EvaluationQuestion(id, cycle, section, text, kind, order)"""
+type EvaluationQuestionType {
+  id: ID!
+
+  """e.g. Composition, Strategy, Risk oversight, Dynamics"""
+  section: String!
+  text: String!
+  kind: EvaluationsEvaluationQuestionKindEnum!
+  order: Int!
+}
+
+"""evaluation cycle | kind"""
+enum EvaluationsEvaluationCycleKindEnum {
+  """Board effectiveness"""
+  BOARD
+
+  """Committee effectiveness"""
+  COMMITTEE
+
+  """Chair evaluation"""
+  CHAIR
+
+  """Director peer review"""
+  PEER
+
+  """Skills matrix self-assessment"""
+  SKILLS
+}
+
+"""evaluation cycle | status"""
+enum EvaluationsEvaluationCycleStatusEnum {
+  """Draft"""
+  DRAFT
+
+  """Open"""
+  OPEN
+
+  """Closed"""
+  CLOSED
+}
+
+"""evaluation question | kind"""
+enum EvaluationsEvaluationQuestionKindEnum {
+  """Rating 1-5"""
+  RATING
+
+  """Free text"""
+  TEXT
+}
+
+input FileInput {
+  fileKey: String!
+  fileName: String!
+  mimeType: String!
+  sizeBytes: Int!
+  sha256: String!
+}
+
+"""Regulator fit-and-proper status for directors and key persons."""
+type FitAndProperType {
+  id: UUID!
+  regulator: String!
+  status: ComplianceFitAndProperAssessmentStatusEnum!
+  submittedOn: Date
+  approvedOn: Date
+  nextDueOn: Date
+  user: UserType!
+  entity: EntityType!
+}
+
+"""
+Resource library folders (charters, policies, induction pack, regulatory...).
+"""
+type FolderType {
+  id: UUID!
+  name: String!
+  classification: DocumentsFolderClassificationEnum!
+  children: [FolderType!]!
+}
+
+input GiftInput {
+  counterparty: String!
+  description: String!
+  value: Decimal!
+  date: Date!
+  direction: String! = "RECEIVED"
+  currency: String! = "KES"
+}
+
+"""
+GiftRegisterEntry(id, created_at, updated_at, created_by, user, direction, counterparty, description, value, currency, date, accepted, decided_at, approved_by)
+"""
+type GiftRegisterEntryType {
+  id: UUID!
+  direction: ComplianceGiftRegisterEntryDirectionEnum!
+  counterparty: String!
+  description: String!
+  value: Decimal!
+  currency: String!
+  date: Date!
+  accepted: Boolean
+  decidedAt: DateTime
+  user: UserType!
+  approvedBy: UserType
+  canDecide: Boolean!
+}
+
+type HeatmapCell {
+  likelihood: Int!
+  impact: Int!
+  count: Int!
+}
+
+"""
+The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
+"""
+scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
+
+"""KriReading(id, kri, period_end, value, commentary, recorded_at)"""
+type KriReadingType {
+  id: ID!
+  periodEnd: Date!
+  value: Decimal!
+  commentary: String!
+}
+
+"""
+KeyRiskIndicator(id, created_at, updated_at, created_by, risk, name, unit, amber_threshold, red_threshold, direction)
+"""
+type KriType {
+  id: UUID!
+
+  """e.g. Capital headroom, Client money reconciliation breaks"""
+  name: String!
+  unit: String!
+  amberThreshold: Decimal!
+  redThreshold: Decimal!
+  direction: RiskKeyRiskIndicatorDirectionEnum!
+  readings(last: Int! = 8): [KriReadingType!]!
+  latestRag: String
+}
+
+input ListOptionInput {
+  listName: String!
+  code: String!
+  label: String!
+  sortOrder: Int! = 0
+  isActive: Boolean! = true
+}
+
+type ListOptionType {
+  listName: String!
+  code: String!
+  label: String!
+  sortOrder: Int!
+  isActive: Boolean!
+}
+
+"""Authentication events (A.8.15 logging, A.8.16 monitoring)."""
+type LoginEventType {
+  id: ID!
+  emailAttempted: String!
+  outcome: AccountsLoginEventOutcomeEnum!
+  ipAddress: String
+  userAgent: String!
+  at: DateTime!
+}
+
+input MeetingInput {
+  boardId: ID!
+  title: String!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  meetingType: String! = "ORDINARY"
+  reference: String! = ""
+  location: String! = ""
+  virtualLink: String! = ""
+  classification: String! = "RESTRICTED"
+}
+
+"""
+Meeting(id, created_at, updated_at, created_by, board, reference, title, meeting_type, status, starts_at, ends_at, location, virtual_link, classification, pack_published_at, late_publication_reason, quorum_confirmed, notes)
+"""
+type MeetingType {
+  id: UUID!
+
+  """e.g. BRD/2026/Q4"""
+  reference: String!
+  title: String!
+  meetingType: MeetingsMeetingMeetingTypeEnum!
+  status: MeetingsMeetingStatusEnum!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  location: String!
+  virtualLink: String!
+  classification: MeetingsMeetingClassificationEnum!
+  packPublishedAt: DateTime
+
+  """
+  Why the pack was published inside the notice period (objective O2, decision WD2)
+  """
+  latePublicationReason: String!
+  quorumConfirmed: Boolean!
+  board: BoardType!
+  attendance: [AttendanceType!]!
+  actionItems: [ActionItemType!]!
+  agenda: [AgendaItemType!]!
+  minutes: MinutesType
+
+  """
+  Whether the current user holds the chair or secretary seat on this board
+  """
+  canManage: Boolean!
+
+  """Statuses the current user may set with updateMeeting (W2)"""
+  nextStatuses: [String!]!
+
+  """Whether the pack can be published now (meeting is scheduled)"""
+  canPublishPack: Boolean!
+
+  """Publishing now would be inside the pack notice period (objective O2)"""
+  packPublicationLate: Boolean!
+
+  """Decision WD2: BLOCK or ALLOW_WITH_REASON"""
+  latePackPolicy: String!
+  myRsvp: String
+}
+
+input MeetingUpdateInput {
+  title: String = null
+  startsAt: DateTime = null
+  endsAt: DateTime = null
+  location: String = null
+  virtualLink: String = null
+  status: String = null
+}
+
+"""action item | status"""
+enum MeetingsActionItemStatusEnum {
+  """Open"""
+  OPEN
+
+  """In Progress"""
+  IN_PROGRESS
+
+  """Done"""
+  DONE
+
+  """Overdue"""
+  OVERDUE
+
+  """Cancelled"""
+  CANCELLED
+}
+
+"""agenda item | item type"""
+enum MeetingsAgendaItemItemTypeEnum {
+  """Procedural"""
+  PROCEDURAL
+
+  """For approval / decision"""
+  DECISION
+
+  """For discussion"""
+  DISCUSSION
+
+  """For noting"""
+  NOTING
+
+  """For information"""
+  INFORMATION
+}
+
+"""attendance | mode"""
+enum MeetingsAttendanceModeEnum {
+  """In Person"""
+  IN_PERSON
+
+  """Virtual"""
+  VIRTUAL
+}
+
+"""attendance | rsvp"""
+enum MeetingsAttendanceRsvpEnum {
+  """Pending"""
+  PENDING
+
+  """Accepted"""
+  ACCEPTED
+
+  """Tentative"""
+  TENTATIVE
+
+  """Declined"""
+  DECLINED
+}
+
+"""meeting | classification"""
+enum MeetingsMeetingClassificationEnum {
+  """Public"""
+  PUBLIC
+
+  """Internal"""
+  INTERNAL
+
+  """Confidential"""
+  CONFIDENTIAL
+
+  """Strictly confidential (board only)"""
+  RESTRICTED
+}
+
+"""meeting | meeting type"""
+enum MeetingsMeetingMeetingTypeEnum {
+  """Ordinary board meeting"""
+  ORDINARY
+
+  """Special board meeting"""
+  SPECIAL
+
+  """Committee meeting"""
+  COMMITTEE
+
+  """Annual general meeting"""
+  AGM
+
+  """Extraordinary general meeting"""
+  EGM
+
+  """Strategy retreat"""
+  STRATEGY
+
+  """In-camera session"""
+  IN_CAMERA
+}
+
+"""meeting | status"""
+enum MeetingsMeetingStatusEnum {
+  """Draft"""
+  DRAFT
+
+  """Scheduled"""
+  SCHEDULED
+
+  """Board pack published"""
+  PACK_PUBLISHED
+
+  """In progress"""
+  IN_PROGRESS
+
+  """Concluded"""
+  CONCLUDED
+
+  """Minutes approved"""
+  MINUTES_APPROVED
+
+  """Cancelled"""
+  CANCELLED
+}
+
+"""minutes | status"""
+enum MeetingsMinutesStatusEnum {
+  """Draft"""
+  DRAFT
+
+  """With chair for review"""
+  CHAIR_REVIEW
+
+  """Circulated to members"""
+  CIRCULATED
+
+  """Approved & signed"""
+  APPROVED
+}
+
+type MfaEnrolment {
+  otpauthUri: String!
+  secret: String!
+}
+
+"""
+Minutes(id, created_at, updated_at, created_by, meeting, content, status, version, approved_at, approved_by, content_sha256, drafted_by)
+"""
+type MinutesType {
+  id: UUID!
+
+  """Rich text (HTML/Markdown)"""
+  content: String!
+  status: MeetingsMinutesStatusEnum!
+  version: Int!
+  approvedAt: DateTime
+  approvedBy: UserType
+
+  """Who saved the current text (maker, rule MC5)"""
+  draftedBy: UserType
+
+  """Hash frozen at approval"""
+  contentSha256: String!
+  updatedAt: DateTime!
+  versions: [MinutesVersionType!]!
+
+  """Statuses the current user may move the minutes to (W6)"""
+  nextStatuses: [String!]!
+
+  """Whether the current user may edit the text (drafts only)"""
+  canEdit: Boolean!
+}
+
+"""
+Every saved text of the minutes (W6 step 1: each save is a new version).
+"""
+type MinutesVersionType {
+  id: ID!
+  version: Int!
+  content: String!
+  savedBy: UserType
+  savedAt: DateTime!
+}
+
+type Mutation {
+  login(email: String!, password: String!): AuthPayload!
+  verifyMfa(mfaToken: String!, code: String!): AuthPayload!
+  beginMfaEnrolmentWithChallenge(mfaToken: String!): MfaEnrolment!
+
+  """Set a new password after signing in with a one-time password (M01-R7)."""
+  completePasswordChange(passwordChangeToken: String!, newPassword: String!): AuthPayload!
+  refreshToken(refreshToken: String!): AuthPayload!
+
+  """
+  Sign out this device: revokes the session the refresh token belongs to.
+  """
+  logout(refreshToken: String!): OperationResult!
+  logoutEverywhere: OperationResult!
+  changePassword(currentPassword: String!, newPassword: String!): OperationResult!
+  updateProfile(data: UpdateProfileInput!): UserType!
+  acceptPrivacyNotice: UserType!
+  createUser(data: CreateUserInput!): UserCredentialResult!
+
+  """
+  Issue a one-time password (shown once) that must be changed at next sign-in (M01-R7).
+  """
+  resetUserPassword(userId: ID!): UserCredentialResult!
+  changeUserRole(userId: ID!, role: String!): UserType!
+
+  """Clear a sign-in lockout (M01-R2)."""
+  unlockUser(userId: ID!): UserType!
+  setUserActive(userId: ID!, active: Boolean!): UserType!
+  resetUserMfa(userId: ID!): OperationResult!
+  createEntity(data: EntityInput!): EntityType!
+  createBoard(data: BoardInput!): BoardType!
+  appointMember(boardId: ID!, userId: ID!, position: String! = "MEMBER", isVoting: Boolean! = true, startDate: Date = null, appointmentReference: String! = ""): BoardMembershipType!
+  endMembership(membershipId: ID!, endDate: Date = null): BoardMembershipType!
+  createMeeting(data: MeetingInput!): MeetingType!
+  updateMeeting(id: ID!, data: MeetingUpdateInput!): MeetingType!
+  publishBoardPack(meetingId: ID!, reason: String = null): MeetingType!
+  upsertAgendaItem(data: AgendaItemInput!, id: ID = null): AgendaItemType!
+  reorderAgenda(meetingId: ID!, orderedIds: [ID!]!): [AgendaItemType!]!
+  deleteAgendaItem(id: ID!): Boolean!
+  rsvp(meetingId: ID!, response: String!, mode: String! = "IN_PERSON", apologyNote: String! = ""): AttendanceType!
+  recordAttendance(meetingId: ID!, presentUserIds: [ID!]!): MeetingType!
+  saveMinutes(meetingId: ID!, content: String!): MinutesType!
+  setMinutesStatus(meetingId: ID!, status: String!): MinutesType!
+  createActionItem(data: ActionItemInput!): ActionItemType!
+  updateActionItem(id: ID!, status: String = null, updateNote: String = null): ActionItemType!
+  requestUploadUrl(fileName: String!, mimeType: String!, sizeBytes: Int!): UploadTicket!
+  createDocument(data: DocumentInput!): DocumentType!
+  addDocumentVersion(documentId: ID!, file: FileInput!, changeNote: String! = ""): DocumentType!
+  documentLink(documentId: ID!, download: Boolean! = false, versionId: ID = null): DownloadLink!
+  addAnnotation(versionId: ID!, note: String!, page: Int! = 1, x: Float = null, y: Float = null, highlightedText: String! = "", sharedWithBoard: Boolean! = false): AnnotationType!
+  deleteAnnotation(id: ID!): Boolean!
+  archiveDocument(id: ID!): Boolean!
+  setLegalHold(id: ID!, on: Boolean!): DocumentType!
+  createFolder(name: String!, boardId: ID = null, parentId: ID = null, classification: String! = "INTERNAL"): FolderType!
+  approveDocumentDisposal(id: ID!): Boolean!
+  createResolution(data: ResolutionInput!): ResolutionType!
+  openVoting(id: ID!, closesAt: DateTime = null): ResolutionType!
+  castVote(resolutionId: ID!, choice: String!, comment: String! = ""): VoteType!
+  closeVoting(id: ID!, outcomeNote: String! = ""): ResolutionType!
+  withdrawResolution(id: ID!, reason: String!): ResolutionType!
+  createObligation(data: ObligationInput!): RegulatoryObligationType!
+  markObligationSubmitted(id: ID!, submittedOn: Date = null, evidenceDocumentId: ID = null, evidenceNote: String! = ""): RegulatoryObligationType!
+  confirmObligationEvidence(id: ID!): RegulatoryObligationType!
+  attestPolicy(policyId: ID!): PolicyType!
+  declareConflict(data: ConflictInput!): ConflictDeclarationType!
+  reviewConflict(id: ID!, status: String!): ConflictDeclarationType!
+  recordGift(data: GiftInput!): GiftRegisterEntryType!
+  decideGift(id: ID!, accepted: Boolean!): GiftRegisterEntryType!
+  recordTraining(data: TrainingInput!): TrainingRecordType!
+  upsertRisk(data: RiskInput!, id: ID = null): RiskType!
+  recordKri(kriId: ID!, periodEnd: Date!, value: Decimal!, commentary: String! = ""): KriType!
+  recordCapitalPosition(data: CapitalInput!): CapitalPositionType!
+  upsertPlacement(data: PlacementInput!, id: ID = null): ReinsurancePlacementType!
+  createEvaluation(boardId: ID!, title: String!, year: Int!, questions: [QuestionInput!]!, kind: String! = "BOARD", anonymous: Boolean! = true, closesAt: DateTime = null): EvaluationCycleType!
+  updateEvaluation(cycleId: ID!, title: String = null, kind: String = null, anonymous: Boolean = null, closesAt: DateTime = null, questions: [QuestionInput!] = null): EvaluationCycleType!
+  setEvaluationStatus(cycleId: ID!, status: String!): EvaluationCycleType!
+  submitEvaluation(cycleId: ID!, answers: [AnswerInput!]!): EvaluationCycleType!
+
+  """
+  Turn notification emails on or off; in-app notifications continue (M11-R3).
+  """
+  setEmailNotifications(enabled: Boolean!): NotificationPreferences!
+  markNotificationsRead(ids: [ID!] = null): Int!
+  saveListOption(data: ListOptionInput!): ListOptionType!
+  updateSystemSettings(data: UpdateSystemSettingsInput!): SystemSettingsType!
+
+  """Verify the whole audit chain now and store the result."""
+  recheckAuditChain: AuditChainStatus!
+}
+
+type NotificationPreferences {
+  emailEnabled: Boolean!
+}
+
+"""
+Notification(id, user, kind, title, body, link, created_at, read_at, emailed)
+"""
+type NotificationType {
+  id: UUID!
+  kind: NotificationsNotificationKindEnum!
+  title: String!
+  body: String!
+  link: String!
+  createdAt: DateTime!
+  readAt: DateTime
+}
+
+"""notification | kind"""
+enum NotificationsNotificationKindEnum {
+  """Meeting"""
+  MEETING
+
+  """Board Pack"""
+  BOARD_PACK
+
+  """Minutes"""
+  MINUTES
+
+  """Vote"""
+  VOTE
+
+  """Action Item"""
+  ACTION_ITEM
+
+  """Compliance"""
+  COMPLIANCE
+
+  """Records"""
+  RECORDS
+
+  """Security"""
+  SECURITY
+
+  """General"""
+  GENERAL
+}
+
+input ObligationInput {
+  entityId: ID!
+  regulator: String!
+  title: String!
+  dueDate: Date!
+  frequency: String! = "QUARTERLY"
+  legalReference: String! = ""
+  ownerId: ID = null
+  oversightBoardId: ID = null
+  penaltyNote: String! = ""
+}
+
+type OperationResult {
+  ok: Boolean!
+  message: String
+}
+
+type PageInfo {
+  total: Int!
+  offset: Int!
+  limit: Int!
+}
+
+input PlacementInput {
+  entityId: ID!
+  client: String!
+  name: String!
+  placementType: String!
+  lineOfBusiness: String!
+  inceptionDate: Date!
+  expiryDate: Date!
+  currency: String! = "KES"
+  retention: Decimal = null
+  limit: Decimal = null
+  premium: Decimal = null
+  leadReinsurer: String! = ""
+  leadSecurityRating: String! = ""
+  placedPercent: Decimal! = "100"
+}
+
+"""Board-approved policy register with review cycle."""
+type PolicyType {
+  id: UUID!
+  title: String!
+
+  """e.g. POL-RSK-001"""
+  code: String!
+  version: String!
+  status: CompliancePolicyStatusEnum!
+  approvedOn: Date
+  nextReviewOn: Date
+  requiresAttestation: Boolean!
+  entity: EntityType!
+  owner: UserType
+  attestedByMe: Boolean!
+  documentId: ID
+}
+
+type Query {
+  me: UserType!
+
+  """
+  Administrators: every user. Others: people who share a current board seat with them.
+  """
+  users(search: String = null, role: String = null, activeOnly: Boolean! = true): [UserType!]!
+  loginEvents(limit: Int! = 100): [LoginEventType!]!
+  entities: [EntityType!]!
+  myBoards: [BoardType!]!
+  board(id: ID!): BoardType!
+  meetings(boardId: ID = null, upcoming: Boolean = null, status: String = null): [MeetingType!]!
+  meeting(id: ID!): MeetingType!
+  myActionItems(includeDone: Boolean! = false): [ActionItemType!]!
+  actionItems(boardId: ID = null, status: String = null): [ActionItemType!]!
+  documents(boardId: ID = null, meetingId: ID = null, folderId: ID = null, docType: String = null, search: String = null): [DocumentType!]!
+  document(id: ID!): DocumentType!
+  folders(boardId: ID = null): [FolderType!]!
+  annotations(versionId: ID!): [AnnotationType!]!
+  documentReadStatus(documentId: ID!): [ReadStatus!]!
+  documentAccessLog(documentId: ID!): [DocumentAccessLogType!]!
+  documentsDueForDisposal: [DocumentType!]!
+  resolutions(boardId: ID = null, status: String = null): [ResolutionType!]!
+  resolution(id: ID!): ResolutionType!
+  pendingVotes: [ResolutionType!]!
+  regulatoryObligations(entityId: ID = null, status: String = null): [RegulatoryObligationType!]!
+  policies(entityId: ID = null): [PolicyType!]!
+  conflictDeclarations(mineOnly: Boolean! = true): [ConflictDeclarationType!]!
+  giftRegister(mineOnly: Boolean! = true): [GiftRegisterEntryType!]!
+  trainingRecords(userId: ID = null): [TrainingRecordType!]!
+  fitAndProper: [FitAndProperType!]!
+  complianceSummary: ComplianceSummary!
+  risks(entityId: ID = null, category: String = null, status: String = "OPEN"): [RiskType!]!
+  riskHeatmap(entityId: ID = null, residual: Boolean! = true): [HeatmapCell!]!
+  capitalPositions(entityId: ID = null, last: Int! = 8): [CapitalPositionType!]!
+  reinsurancePlacements(entityId: ID = null, activeOnly: Boolean! = true): [ReinsurancePlacementType!]!
+  evaluationCycles(boardId: ID = null): [EvaluationCycleType!]!
+  evaluationResults(cycleId: ID!): [QuestionResult!]!
+  auditLogs(action: String = null, actorEmail: String = null, objectType: String = null, objectId: String = null, since: DateTime = null, dateFrom: DateTime = null, dateTo: DateTime = null, offset: Int! = 0, limit: Int! = 50): AuditLogPage!
+
+  """
+  Result of the last full verification (nightly at 02:00, M10-R3, or recheckAuditChain).
+  """
+  auditChainStatus: AuditChainStatus!
+  notificationPreferences: NotificationPreferences!
+  notifications(unreadOnly: Boolean! = false, limit: Int! = 30): [NotificationType!]!
+  unreadNotificationCount: Int!
+  dashboardStats: DashboardStats!
+  systemSettings: SystemSettingsType!
+  listOptions(listName: String!, includeInactive: Boolean! = false): [ListOptionType!]!
+}
+
+input QuestionInput {
+  section: String!
+  text: String!
+  kind: String! = "RATING"
+}
+
+type QuestionResult {
+  questionId: ID!
+  section: String!
+  text: String!
+  average: Float
+  responses: Int!
+  comments: [String!]!
+}
+
+type ReadStatus {
+  user: UserType!
+  opened: Boolean!
+  lastOpenedAt: String
+}
+
+"""
+Regulatory filing / obligation calendar (e.g. IRA quarterly returns, CMA, ODPC, KRA).
+"""
+type RegulatoryObligationType {
+  id: UUID!
+
+  """e.g. IRA, CMA, CBK, RBA, ODPC, KRA"""
+  regulator: String!
+  title: String!
+
+  """Act / regulation / guideline section"""
+  legalReference: String!
+  frequency: ComplianceRegulatoryObligationFrequencyEnum!
+  dueDate: Date!
+  status: ComplianceRegulatoryObligationStatusEnum!
+  submittedOn: Date
+
+  """e.g. regulator portal acknowledgement number"""
+  evidenceNote: String!
+  evidenceConfirmedAt: DateTime
+  penaltyNote: String!
+  entity: EntityType!
+  owner: UserType
+  submittedBy: UserType
+  evidenceConfirmedBy: UserType
+  daysToDue: Int!
+  evidenceDocumentId: ID
+  oversightBoardId: ID
+  oversightBoardName: String
+  canSubmit: Boolean!
+  canConfirm: Boolean!
+}
+
+"""
+A reinsurance placement arranged for a client by the reinsurance broker (M07).
+"""
+type ReinsurancePlacementType {
+  id: UUID!
+
+  """The insurer or company the placement is arranged for"""
+  client: String!
+  name: String!
+  placementType: RiskReinsurancePlacementPlacementTypeEnum!
+
+  """e.g. Fire & engineering, Motor, Marine, Life"""
+  lineOfBusiness: String!
+  inceptionDate: Date!
+  expiryDate: Date!
+  currency: String!
+  retention: Decimal
+  limit: Decimal
+  premium: Decimal
+  leadReinsurer: String!
+
+  """e.g. AM Best A-, S&P A"""
+  leadSecurityRating: String!
+
+  """Share placed"""
+  placedPercent: Decimal!
+  status: RiskReinsurancePlacementStatusEnum!
+  entity: EntityType!
+  daysToExpiry: Int!
+}
+
+input ResolutionInput {
+  boardId: ID!
+  reference: String!
+  title: String!
+  body: String!
+  category: String! = "GENERAL"
+  resolutionType: String! = "ORDINARY"
+  method: String! = "ELECTRONIC"
+  secretBallot: Boolean! = false
+  closesAt: DateTime = null
+  meetingId: ID = null
+  agendaItemId: ID = null
+  supportingDocumentIds: [ID!] = null
+}
+
+"""
+Resolution(id, created_at, updated_at, created_by, board, meeting, agenda_item, reference, title, body, category, resolution_type, method, status, secret_ballot, opens_at, closes_at, closed_at, outcome_note, voters_snapshot_at)
+"""
+type ResolutionType {
+  id: UUID!
+
+  """e.g. RES/BRD/2026/014"""
+  reference: String!
+  title: String!
+
+  """'THAT the Board approves...'"""
+  body: String!
+  category: ResolutionsResolutionCategoryEnum!
+  resolutionType: ResolutionsResolutionResolutionTypeEnum!
+  method: ResolutionsResolutionMethodEnum!
+  status: ResolutionsResolutionStatusEnum!
+  secretBallot: Boolean!
+  opensAt: DateTime
+  closesAt: DateTime
+  closedAt: DateTime
+  outcomeNote: String!
+  createdAt: DateTime!
+  boardId: ID!
+  boardName: String!
+  meetingId: ID
+  meetingQuorumConfirmed: Boolean
+  lapsesAt: DateTime
+  supportingDocuments: [DocumentType!]!
+  canManage: Boolean!
+  draftedByMe: Boolean!
+
+  """Why the current user cannot open voting; null when they can."""
+  openBlockedReason: String
+
+  """Why the current user cannot close voting; null when they can."""
+  closeBlockedReason: String
+
+  """Why the current user cannot withdraw; null when they can."""
+  withdrawBlockedReason: String
+  myVote: VoteType
+  canVote: Boolean!
+  tally: TallyType
+  votes: [VoteType!]!
+}
+
+"""resolution | category"""
+enum ResolutionsResolutionCategoryEnum {
+  """General"""
+  GENERAL
+
+  """Financial statements / dividends"""
+  FINANCIAL
+
+  """Reinsurance placement approval"""
+  REINSURANCE
+
+  """Investment policy / mandate"""
+  INVESTMENT
+
+  """Risk appetite / risk management"""
+  RISK
+
+  """Appointments"""
+  APPOINTMENT
+
+  """Policy approval"""
+  POLICY
+
+  """Regulatory submission"""
+  REGULATORY
+}
+
+"""resolution | method"""
+enum ResolutionsResolutionMethodEnum {
+  """Voted in meeting"""
+  IN_MEETING
+
+  """Electronic vote"""
+  ELECTRONIC
+
+  """Circular / written resolution"""
+  CIRCULAR
+}
+
+"""resolution | resolution type"""
+enum ResolutionsResolutionResolutionTypeEnum {
+  """Ordinary (simple majority)"""
+  ORDINARY
+
+  """Special (75%)"""
+  SPECIAL
+
+  """Unanimous"""
+  UNANIMOUS
+}
+
+"""resolution | status"""
+enum ResolutionsResolutionStatusEnum {
+  """Draft"""
+  DRAFT
+
+  """Open"""
+  OPEN
+
+  """Passed"""
+  PASSED
+
+  """Failed"""
+  FAILED
+
+  """Withdrawn"""
+  WITHDRAWN
+}
+
+"""vote | choice"""
+enum ResolutionsVoteChoiceEnum {
+  """For"""
+  FOR
+
+  """Against"""
+  AGAINST
+
+  """Abstain"""
+  ABSTAIN
+}
+
+input RiskInput {
+  entityId: ID!
+  code: String!
+  title: String!
+  category: String!
+  description: String! = ""
+  ownerId: ID = null
+  inherentLikelihood: Int! = 3
+  inherentImpact: Int! = 3
+  residualLikelihood: Int! = 2
+  residualImpact: Int! = 2
+  appetite: String! = "CAUTIOUS"
+  treatment: String! = "REDUCE"
+  controls: String! = ""
+  nextReviewOn: Date = null
+}
+
+"""key risk indicator | direction"""
+enum RiskKeyRiskIndicatorDirectionEnum {
+  """Higher Is Worse"""
+  HIGHER_IS_WORSE
+
+  """Lower Is Worse"""
+  LOWER_IS_WORSE
+}
+
+"""reinsurance placement | placement type"""
+enum RiskReinsurancePlacementPlacementTypeEnum {
+  """Quota share treaty"""
+  QUOTA_SHARE
+
+  """Surplus treaty"""
+  SURPLUS
+
+  """Excess of loss - per risk"""
+  XOL_PER_RISK
+
+  """Catastrophe excess of loss"""
+  CAT_XOL
+
+  """Stop loss / aggregate"""
+  STOP_LOSS
+
+  """Facultative"""
+  FACULTATIVE
+}
+
+"""reinsurance placement | status"""
+enum RiskReinsurancePlacementStatusEnum {
+  """Proposed"""
+  PROPOSED
+
+  """Board Approved"""
+  BOARD_APPROVED
+
+  """Bound"""
+  BOUND
+
+  """Expired"""
+  EXPIRED
+}
+
+"""risk | appetite"""
+enum RiskRiskAppetiteEnum {
+  """Averse"""
+  AVERSE
+
+  """Minimal"""
+  MINIMAL
+
+  """Cautious"""
+  CAUTIOUS
+
+  """Open"""
+  OPEN
+}
+
+"""risk | category"""
+enum RiskRiskCategoryEnum {
+  """Strategic"""
+  STRATEGIC
+
+  """Operational"""
+  OPERATIONAL
+
+  """Professional liability (errors & omissions)"""
+  PROFESSIONAL_LIABILITY
+
+  """Insurer / reinsurer counterparty security"""
+  COUNTERPARTY
+
+  """Client money and premium handling"""
+  CLIENT_MONEY
+
+  """Market / investment"""
+  MARKET
+
+  """Credit"""
+  CREDIT
+
+  """Liquidity"""
+  LIQUIDITY
+
+  """Cyber & information security"""
+  CYBER
+
+  """Regulatory & compliance"""
+  COMPLIANCE
+
+  """AML / CFT / fraud"""
+  AML_CFT
+
+  """Reputational"""
+  REPUTATIONAL
+
+  """Climate & ESG"""
+  CLIMATE_ESG
+}
+
+"""risk | status"""
+enum RiskRiskStatusEnum {
+  """Open"""
+  OPEN
+
+  """Monitoring"""
+  MONITORING
+
+  """Closed"""
+  CLOSED
+}
+
+"""risk | treatment"""
+enum RiskRiskTreatmentEnum {
+  """Avoid"""
+  AVOID
+
+  """Reduce"""
+  REDUCE
+
+  """Transfer (incl. insurance)"""
+  TRANSFER
+
+  """Accept"""
+  ACCEPT
+}
+
+"""
+Risk(id, created_at, updated_at, created_by, entity, code, title, description, category, owner, inherent_likelihood, inherent_impact, residual_likelihood, residual_impact, appetite, treatment, controls, status, last_reviewed_on, next_review_on)
+"""
+type RiskType {
+  id: UUID!
+  code: String!
+  title: String!
+  description: String!
+  category: RiskRiskCategoryEnum!
+  inherentLikelihood: Int!
+  inherentImpact: Int!
+  residualLikelihood: Int!
+  residualImpact: Int!
+  appetite: RiskRiskAppetiteEnum!
+  treatment: RiskRiskTreatmentEnum!
+  controls: String!
+  status: RiskRiskStatusEnum!
+  lastReviewedOn: Date
+  nextReviewOn: Date
+  entity: EntityType!
+  owner: UserType
+  kris: [KriType!]!
+  inherentScore: Int!
+  residualScore: Int!
+  rating: String!
+}
+
+type SystemSettingsType {
+  sessionIdleTimeoutMinutes: Int!
+  loginMaxFailedAttempts: Int!
+  loginLockoutMinutes: Int!
+  mfaRequired: Boolean!
+  mfaEnforcedByServer: Boolean!
+  effectiveMfaRequired: Boolean!
+  packNoticeDays: Int!
+  latePackPolicy: String!
+  inMeetingVoteRequiresQuorum: Boolean!
+  circularResolutionMaxDays: Int!
+  electronicVotesAllowed: Boolean!
+  circularResolutionsAllowed: Boolean!
+  checkerEscalationWorkingDays: Int!
+  updatedAt: DateTime!
+  updatedByName: String
+}
+
+type TallyType {
+  eligible: Int!
+  votesFor: Int!
+  against: Int!
+  abstain: Int!
+  notVoted: Int!
+  percentFor: Float!
+  passed: Boolean!
+  quorumBlocked: Boolean!
+}
+
+input TrainingInput {
+  title: String!
+  hours: Decimal!
+  completedOn: Date!
+  provider: String! = ""
+  topic: String! = ""
+}
+
+"""
+Director development / CPD hours (governance codes require ongoing training).
+"""
+type TrainingRecordType {
+  id: UUID!
+  title: String!
+  provider: String!
+
+  """e.g. IFRS 17, cyber, AML/CFT, ESG"""
+  topic: String!
+  hours: Decimal!
+  completedOn: Date!
+  verified: Boolean!
+  user: UserType!
+}
+
+scalar UUID
+
+input UpdateProfileInput {
+  firstName: String = null
+  lastName: String = null
+  title: String = null
+  phone: String = null
+  timezone: String = null
+}
+
+input UpdateSystemSettingsInput {
+  sessionIdleTimeoutMinutes: Int = null
+  loginMaxFailedAttempts: Int = null
+  loginLockoutMinutes: Int = null
+  mfaRequired: Boolean = null
+  packNoticeDays: Int = null
+  latePackPolicy: String = null
+  inMeetingVoteRequiresQuorum: Boolean = null
+  circularResolutionMaxDays: Int = null
+  electronicVotesAllowed: Boolean = null
+  circularResolutionsAllowed: Boolean = null
+  checkerEscalationWorkingDays: Int = null
+}
+
+type UploadTicket {
+  uploadUrl: String!
+  fileKey: String!
+  headers: JSON!
+  expiresInSeconds: Int!
+}
+
+type UserCredentialResult {
+  user: UserType!
+  oneTimePassword: String!
+}
+
+"""Portal user: directors, company secretariat, executives, auditors."""
+type UserType {
+  id: UUID!
+  email: String!
+  firstName: String!
+  lastName: String!
+  role: AccountsUserRoleEnum!
+  directorType: AccountsUserDirectorTypeEnum!
+
+  """Job title or honorific, e.g. 'Group CEO'"""
+  title: String!
+
+  """ISO 3166-1 alpha-2"""
+  nationality: String!
+
+  """IANA zone"""
+  timezone: String!
+
+  """
+  Designates whether this user should be treated as active. Unselect this instead of deleting accounts.
+  """
+  isActive: Boolean!
+  mfaEnabled: Boolean!
+  lastLogin: DateTime
+  dateJoined: DateTime!
+  fullName: String!
+  initials: String!
+
+  """Visible to the user and administrators; empty for others."""
+  phone: String!
+
+  """Visible to the user and administrators."""
+  privacyNoticeAcceptedAt: DateTime
+
+  """Visible to the user and administrators."""
+  isLocked: Boolean!
+
+  """Visible to the user and administrators."""
+  mustChangePassword: Boolean!
+}
+
+"""Vote(id, resolution, voter, choice, comment, cast_at, receipt_hash)"""
+type VoteType {
+  id: ID!
+  choice: ResolutionsVoteChoiceEnum!
+
+  """Voter's verifiable receipt"""
+  receiptHash: String!
+  comment: String
+  castAt: DateTime
+  voter: UserType
+}

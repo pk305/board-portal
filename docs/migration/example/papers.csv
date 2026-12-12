@@ -1,0 +1,4 @@
+file,title,doc_type,classification,meeting_reference,agenda_item,agenda_number,entity,board,folder,description,author_email,allow_download,retention_until
+files/BRD-2026-01/management-accounts-feb-2026.pdf,Management accounts to 28 February 2026,BOARD_PAPER,CONFIDENTIAL,BRD/2026/01,Financial performance,4.1,,,,,samuel.kato@acentria.example,N,
+files/BRD-2026-01/signed-minutes-brd-2026-01.pdf,Signed minutes - Group Board 12 March 2026,MINUTES,RESTRICTED,BRD/2026/01,,,,,,,grace.achieng@acentria.example,N,
+files/policies/information-security-policy.pdf,Information Security Policy v2.1,POLICY,INTERNAL,,,,Example Group,Group Board,Policies,,,N,

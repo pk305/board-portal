@@ -1,0 +1,6 @@
+mutation SubmitEvaluation($cycleId: ID!, $answers: [AnswerInput!]!) {
+  submitEvaluation(cycleId: $cycleId, answers: $answers) {
+    id
+    submittedByMe
+  }
+}

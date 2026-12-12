@@ -1,0 +1,18 @@
+query Notifications {
+  unreadNotificationCount
+  notifications(limit: 15) {
+    id
+    kind
+    title
+    body
+    link
+    createdAt
+    readAt
+  }
+}
+
+query NotificationPreferences {
+  notificationPreferences {
+    emailEnabled
+  }
+}

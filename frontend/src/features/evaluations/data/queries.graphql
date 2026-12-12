@@ -1,0 +1,20 @@
+query Evaluations {
+  evaluationCycles {
+    id
+    title
+    kind
+    year
+    status
+    anonymous
+    closesAt
+    submittedByMe
+    completionPercent
+    questions {
+      id
+      section
+      text
+      kind
+      order
+    }
+  }
+}

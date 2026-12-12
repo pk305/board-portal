@@ -1,0 +1,5 @@
+query SystemSettings {
+  systemSettings {
+    ...SystemSettingsFields
+  }
+}

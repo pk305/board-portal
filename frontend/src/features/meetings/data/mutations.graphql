@@ -1,0 +1,55 @@
+mutation Rsvp($meetingId: ID!, $response: String!, $mode: String!, $note: String!) {
+  rsvp(meetingId: $meetingId, response: $response, mode: $mode, apologyNote: $note) {
+    id
+    rsvp
+    mode
+  }
+}
+
+mutation CreateMeeting($data: MeetingInput!) {
+  createMeeting(data: $data) {
+    id
+  }
+}
+
+mutation UpsertAgendaItem($data: AgendaItemInput!, $id: ID) {
+  upsertAgendaItem(data: $data, id: $id) {
+    id
+    number
+    title
+    itemType
+  }
+}
+
+mutation PublishPack($meetingId: ID!, $reason: String) {
+  publishBoardPack(meetingId: $meetingId, reason: $reason) {
+    id
+    status
+    packPublishedAt
+    latePublicationReason
+  }
+}
+
+mutation UpdateMeetingStatus($id: ID!, $status: String!) {
+  updateMeeting(id: $id, data: { status: $status }) {
+    id
+    status
+  }
+}
+
+mutation SaveMinutes($meetingId: ID!, $content: String!) {
+  saveMinutes(meetingId: $meetingId, content: $content) {
+    id
+    version
+    status
+    content
+  }
+}
+
+mutation SetMinutesStatus($meetingId: ID!, $status: String!) {
+  setMinutesStatus(meetingId: $meetingId, status: $status) {
+    id
+    status
+    approvedAt
+  }
+}

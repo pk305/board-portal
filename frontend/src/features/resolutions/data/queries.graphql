@@ -1,0 +1,77 @@
+query Resolutions($status: String) {
+  resolutions(status: $status) {
+    id
+    reference
+    title
+    category
+    resolutionType
+    method
+    status
+    closesAt
+    closedAt
+    boardName
+    canVote
+  }
+}
+
+query ResolutionDetail($id: ID!) {
+  resolution(id: $id) {
+    id
+    reference
+    title
+    body
+    category
+    resolutionType
+    method
+    status
+    secretBallot
+    opensAt
+    closesAt
+    closedAt
+    outcomeNote
+    boardName
+    canVote
+    lapsesAt
+    meetingQuorumConfirmed
+    canManage
+    draftedByMe
+    openBlockedReason
+    closeBlockedReason
+    withdrawBlockedReason
+    supportingDocuments {
+      id
+      title
+      docType
+      allowDownload
+      canDownload
+      currentVersion {
+        id
+      }
+    }
+    myVote {
+      choice
+      castAt
+      receiptHash
+    }
+    tally {
+      eligible
+      votesFor
+      against
+      abstain
+      notVoted
+      percentFor
+      passed
+      quorumBlocked
+    }
+    votes {
+      id
+      choice
+      comment
+      castAt
+      voter {
+        id
+        fullName
+      }
+    }
+  }
+}

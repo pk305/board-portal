@@ -1,0 +1,5 @@
+entity,board,email,position,voting,start_date,end_date,appointment_reference,regulator_approved_on
+Example Group,Group Board,jane.wanjiku@acentria.example,CHAIR,Y,2024-07-01,,RES/BRD/2024/011,2024-08-15
+Example Group,Group Board,peter.otieno@acentria.example,MEMBER,Y,2023-01-01,,,
+Example Group,Group Board,grace.achieng@acentria.example,SECRETARY,N,2022-05-01,,,
+Example Group,Board Audit Committee,peter.otieno@acentria.example,CHAIR,Y,2024-01-01,,,

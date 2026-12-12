@@ -1,0 +1,3 @@
+name,short_name,entity_type,parent,ownership_percent,registration_number,tax_pin,country,reporting_currency,regulator,licence_number,licence_expiry,financial_year_end
+Example Holdings Limited,Example Group,HOLDING,,,PVT-EX0001,P051000001X,KE,KES,,,,12-31
+Example Insurance Brokers Limited,Example Brokers,INSURANCE_BROKER,Example Group,100,PVT-EX0002,P051000002X,KE,KES,IRA Kenya,IRA/BRK/0001,2026-12-31,12-31

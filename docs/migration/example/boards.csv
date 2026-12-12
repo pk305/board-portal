@@ -1,0 +1,3 @@
+entity,name,kind,parent_board,mandate,quorum_percent,min_meetings_per_year
+Example Group,Group Board,MAIN_BOARD,,Sets strategy and oversees the group.,50,4
+Example Group,Board Audit Committee,AUDIT,Group Board,Oversees financial reporting and audit.,50,4

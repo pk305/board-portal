@@ -1,0 +1,104 @@
+# Licence allowed list for the Board Portal (document 05, "Licence compliance").
+#
+# This file encodes the licence table in document 05 exactly. Changing it is a
+# policy change: it needs Group Legal approval (decision TD2) and a matching
+# change to document 05. Per-package exceptions go in licence-exceptions.toml,
+# never here.
+#
+# Read by scripts/check_licences.py, which runs in CI on every change.
+
+# "Permissive: MIT, BSD-3-Clause, BSD, ISC, Apache-2.0, PSF-2.0, MIT-CMU,
+#  PostgreSQL Licence" - allowed. Obligation: keep copyright and licence
+#  notices; for Apache-2.0 keep any NOTICE file and note changes.
+#  Document 05 lists "BSD" without a clause count (qrcode, ReportLab), so the
+#  BSD-2-Clause and BSD-3-Clause SPDX identifiers are both read as "BSD".
+#  0BSD, BSD-4-Clause and other BSD variants are not on the list.
+permissive = [
+  "MIT",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Apache-2.0",
+  "PSF-2.0",
+  "MIT-CMU",
+  "PostgreSQL",
+]
+
+# "Weak copyleft: LGPL-3.0 (psycopg)" - allowed, unchanged. Obligation: use the
+#  library unchanged, as a separate replaceable component; if the group changes
+#  it and distributes the portal, share those changes. Only LGPL-3.0 is listed;
+#  LGPL-2.1, MPL-2.0, EPL and other weak copyleft licences are not.
+weak_copyleft_unchanged = [
+  "LGPL-3.0-only",
+  "LGPL-3.0-or-later",
+]
+
+# "Network copyleft: AGPL-3.0 (Redis 8)" - allowed for Redis only, used
+#  unchanged, as a separate service. Redis is a container image, not a code
+#  dependency, so no package may carry AGPL-3.0 without Group Legal approval.
+#  Intentionally empty.
+network_copyleft = []
+
+# "Source-available: RSALv2, SSPL-1.0" - never allowed. Listed so the report
+# says "forbidden" rather than "not on the list"; neither can be excepted.
+forbidden = [
+  "SSPL-1.0",
+  "RSALv2",
+  "LicenseRef-RSALv2",
+]
+
+# Ways package metadata spells an allowed licence. Keys are compared in lower
+# case after trimming. Only add an alias when it names exactly one SPDX licence.
+[aliases]
+"mit" = "MIT"
+"mit license" = "MIT"
+"the mit license" = "MIT"
+"mit-cmu" = "MIT-CMU"
+"bsd" = "BSD-3-Clause"                 # unversioned "BSD": document 05 allows "BSD"
+"bsd license" = "BSD-3-Clause"
+"new bsd license" = "BSD-3-Clause"
+"bsd 3-clause" = "BSD-3-Clause"
+"3-clause bsd license" = "BSD-3-Clause"
+"modified bsd license" = "BSD-3-Clause"
+"bsd-2-clause license" = "BSD-2-Clause"
+"simplified bsd license" = "BSD-2-Clause"
+"apache 2.0" = "Apache-2.0"
+"apache-2" = "Apache-2.0"
+"apache license 2.0" = "Apache-2.0"
+"apache license, version 2.0" = "Apache-2.0"
+"apache software license" = "Apache-2.0"
+"isc license" = "ISC"
+"iscl" = "ISC"
+"psf" = "PSF-2.0"
+"psfl" = "PSF-2.0"
+"python software foundation license" = "PSF-2.0"
+# SPDX "Python-2.0" is the licence stack Python itself ships under, whose
+# operative part is the PSF License Agreement that document 05 lists as PSF-2.0.
+"python-2.0" = "PSF-2.0"
+"postgresql license" = "PostgreSQL"
+"lgpl-3.0" = "LGPL-3.0-only"
+"lgplv3" = "LGPL-3.0-only"
+"lgpl-3.0+" = "LGPL-3.0-or-later"
+
+# Trove classifiers ("License :: ...") used by Python packages without a
+# PEP 639 License-Expression. Ambiguous classifiers map to the licence
+# document 05 names for that family.
+[classifiers]
+"License :: OSI Approved :: MIT License" = "MIT"
+"License :: OSI Approved :: MIT No Attribution License (MIT-0)" = "MIT-0"
+"License :: OSI Approved :: BSD License" = "BSD-3-Clause"
+"License :: OSI Approved :: Apache Software License" = "Apache-2.0"
+"License :: OSI Approved :: ISC License (ISCL)" = "ISC"
+"License :: OSI Approved :: Python Software Foundation License" = "PSF-2.0"
+"License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)" = "LGPL-3.0-only"
+"License :: OSI Approved :: GNU Lesser General Public License v3 or later (LGPLv3+)" = "LGPL-3.0-or-later"
+"License :: OSI Approved :: GNU Lesser General Public License v2 or later (LGPLv2+)" = "LGPL-2.0-or-later"
+"License :: OSI Approved :: GNU Library or Lesser General Public License (LGPL)" = "LGPL-2.0-or-later"
+"License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)" = "MPL-2.0"
+"License :: OSI Approved :: GNU General Public License v3 (GPLv3)" = "GPL-3.0-only"
+"License :: OSI Approved :: GNU General Public License v2 (GPLv2)" = "GPL-2.0-only"
+"License :: OSI Approved :: GNU Affero General Public License v3" = "AGPL-3.0-only"
+"License :: OSI Approved :: Historical Permission Notice and Disclaimer (HPND)" = "HPND"
+"License :: OSI Approved :: The Unlicense (Unlicense)" = "Unlicense"
+"License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication" = "CC0-1.0"
+"License :: Public Domain" = "LicenseRef-Public-Domain"

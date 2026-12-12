@@ -1,0 +1,79 @@
+query RiskOverview($entityId: ID) {
+  entities {
+    id
+    name
+    shortName
+    entityType
+    licenceExpiry
+  }
+  riskHeatmap(entityId: $entityId) {
+    likelihood
+    impact
+    count
+  }
+  risks(entityId: $entityId) {
+    id
+    code
+    title
+    category
+    residualLikelihood
+    residualImpact
+    residualScore
+    inherentScore
+    rating
+    appetite
+    treatment
+    nextReviewOn
+    owner {
+      id
+      fullName
+    }
+    kris {
+      id
+      name
+      unit
+      latestRag
+      readings(last: 4) {
+        periodEnd
+        value
+      }
+    }
+  }
+  capitalPositions(entityId: $entityId) {
+    id
+    periodEnd
+    measure
+    currency
+    availableCapital
+    requiredCapital
+    ratioPercent
+    minimumRatioPercent
+    compliant
+    entity {
+      id
+      shortName
+      name
+    }
+  }
+  reinsurancePlacements(entityId: $entityId) {
+    id
+    client
+    name
+    placementType
+    lineOfBusiness
+    currency
+    retention
+    limit
+    leadReinsurer
+    leadSecurityRating
+    placedPercent
+    expiryDate
+    daysToExpiry
+    status
+    entity {
+      id
+      shortName
+      name
+    }
+  }
+}

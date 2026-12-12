@@ -1,0 +1,5 @@
+email,first_name,last_name,role,director_type,title,phone,nationality,active
+jane.wanjiku@acentria.example,Jane,Wanjiku,CHAIR,INED,Board Chair,+254700000001,KE,Y
+peter.otieno@acentria.example,Peter,Otieno,DIRECTOR,NED,,+254700000002,KE,Y
+grace.achieng@acentria.example,Grace,Achieng,COMPANY_SECRETARY,NA,Group Company Secretary,+254700000003,KE,Y
+samuel.kato@acentria.example,Samuel,Kato,EXECUTIVE,ED,Group CFO,+256700000004,UG,Y

@@ -1,0 +1,47 @@
+mutation AttestPolicy($policyId: ID!) {
+  attestPolicy(policyId: $policyId) {
+    id
+    attestedByMe
+  }
+}
+
+mutation DeclareConflict($data: ConflictInput!) {
+  declareConflict(data: $data) {
+    id
+    status
+  }
+}
+
+mutation ReviewConflict($id: ID!, $status: String!) {
+  reviewConflict(id: $id, status: $status) {
+    id
+    status
+    canDecide
+  }
+}
+
+mutation DecideGift($id: ID!, $accepted: Boolean!) {
+  decideGift(id: $id, accepted: $accepted) {
+    id
+    accepted
+    canDecide
+  }
+}
+
+mutation MarkObligationSubmitted($id: ID!, $evidenceNote: String!) {
+  markObligationSubmitted(id: $id, evidenceNote: $evidenceNote) {
+    id
+    status
+    canSubmit
+    canConfirm
+  }
+}
+
+mutation ConfirmObligationEvidence($id: ID!) {
+  confirmObligationEvidence(id: $id) {
+    id
+    evidenceConfirmedAt
+    canConfirm
+    canSubmit
+  }
+}
