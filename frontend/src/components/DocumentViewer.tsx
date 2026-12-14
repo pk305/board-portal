@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { AddAnnotationDocument, DocumentLinkDocument } from "@/features/documents/data/__generated__/mutations.generated";
+import { AddAnnotationDocument, DeleteAnnotationDocument, DocumentLinkDocument } from "@/features/documents/data/__generated__/mutations.generated";
 import { AnnotationsDocument } from "@/features/documents/data/__generated__/queries.generated";
 import { fromNow } from "@/lib/format";
 
@@ -32,16 +32,17 @@ export function DocumentViewer({ documentId, versionId, title, allowDownload, on
   const [getLink, { data, loading, error }] = useMutation(DocumentLinkDocument);
   const notes = useQuery(AnnotationsDocument, { variables: { versionId: versionId ?? "" }, skip: !versionId });
   const [addNote] = useMutation(AddAnnotationDocument, { onCompleted: () => notes.refetch() });
+  const [deleteNote, deleteState] = useMutation(DeleteAnnotationDocument, { onCompleted: () => notes.refetch() });
   const [note, setNote] = useState("");
   const [page, setPage] = useState(1);
   const [shared, setShared] = useState(false);
 
   useEffect(() => {
-    getLink({ variables: { documentId, download: false } });
-  }, [documentId, getLink]);
+    getLink({ variables: { documentId, download: false, versionId: versionId ?? null } });
+  }, [documentId, versionId, getLink]);
 
   async function download() {
-    const r = await getLink({ variables: { documentId, download: true } });
+    const r = await getLink({ variables: { documentId, download: true, versionId: versionId ?? null } });
     if (r.data) window.location.href = r.data.documentLink.url;
   }
 
@@ -74,12 +75,21 @@ export function DocumentViewer({ documentId, versionId, title, allowDownload, on
               <ul className="flex-1 space-y-3 overflow-auto p-4 text-sm">
                 {notes.data?.annotations.map((a) => (
                   <li key={a.id} className="rounded-md bg-panel p-3">
-                    <p className="text-[11px] text-muted-foreground">p.{a.page} · {a.user.fullName} · {fromNow(a.createdAt)}{a.sharedWithBoard ? " · shared" : ""}</p>
+                    <div className="flex items-start gap-1">
+                      <p className="flex-1 text-[11px] text-muted-foreground">p.{a.page} · {a.user.fullName} · {fromNow(a.createdAt)}{a.sharedWithBoard ? " · shared" : ""}</p>
+                      {a.canDelete && (
+                        <Button variant="ghost" size="icon-sm" className="-mt-1 size-6" aria-label={`Delete note on page ${a.page}`}
+                          disabled={deleteState.loading} onClick={() => deleteNote({ variables: { id: a.id } }).catch(() => {})}>
+                          <Icon name="close" className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
                     <p className="mt-1 whitespace-pre-wrap">{a.note}</p>
                   </li>
                 ))}
                 {!notes.data?.annotations.length && <li className="text-muted-foreground">Notes you add are private unless you share them.</li>}
               </ul>
+              <ErrorNote error={deleteState.error} />
               <form
                 className="space-y-2 border-t p-4"
                 onSubmit={(e) => {

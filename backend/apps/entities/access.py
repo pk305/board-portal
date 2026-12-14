@@ -42,7 +42,12 @@ def assert_board_access(user, board_id):
 
 def can_manage_board(user, board_id) -> bool:
     """Chair or secretary seat on the board (document 02: "Manage a board")."""
-    return current_memberships(user).filter(board_id=board_id, position__in=MANAGING_SEATS).exists()
+    from apps.core.request_cache import memo
+
+    if board_id is None:
+        return False
+    managed = memo(("managed_boards", user.pk), lambda: {str(b) for b in managed_board_ids(user).values_list("board_id", flat=True)})
+    return str(board_id) in managed
 
 
 def assert_can_manage_board(user, board_id):

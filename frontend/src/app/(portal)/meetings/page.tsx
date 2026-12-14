@@ -8,7 +8,7 @@ import { use, useState } from "react";
 import { EmptyState, ErrorNote, PageHeader, Spinner, StatusBadge } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MeetingsDocument } from "@/features/meetings/data/__generated__/queries.generated";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { fmtDateShort, fmtTime, humanize } from "@/lib/format";
@@ -32,12 +32,13 @@ export default function MeetingsPage({ searchParams }: { searchParams: Promise<{
           <Button variant="brand" onClick={() => setCreating(true)}>New meeting</Button>
         )}
       />
-      <Tabs value={upcoming ? "upcoming" : "past"} onValueChange={(v) => router.replace(v === "past" ? "/meetings?view=past" : "/meetings", { scroll: false })} className="mb-4">
-        <TabsList className="border bg-background">
+      <Tabs value={upcoming ? "upcoming" : "past"} onValueChange={(v) => router.replace(v === "past" ? "/meetings?view=past" : "/meetings", { scroll: false })}>
+        <TabsList className="mb-4 border bg-background">
           <TabsTrigger value="upcoming" className="px-3 font-semibold data-[state=active]:bg-ink data-[state=active]:text-white">Upcoming</TabsTrigger>
           <TabsTrigger value="past" className="px-3 font-semibold data-[state=active]:bg-ink data-[state=active]:text-white">Past</TabsTrigger>
         </TabsList>
-      </Tabs>
+        {/* One panel for the current view, so each tab's aria-controls points at a real element (WCAG 4.1.2). */}
+        <TabsContent value={upcoming ? "upcoming" : "past"}>
       <ErrorNote error={error} />
       {loading && !data ? <Spinner /> : data?.meetings.length ? (
         <Table>
@@ -61,6 +62,8 @@ export default function MeetingsPage({ searchParams }: { searchParams: Promise<{
           </TableBody>
         </Table>
       ) : <EmptyState>No meetings found.</EmptyState>}
+        </TabsContent>
+      </Tabs>
       {creating && <NewMeetingDialog onClose={() => setCreating(false)} onCreated={() => { setCreating(false); refetch(); }} />}
     </>
   );

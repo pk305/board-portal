@@ -1,5 +1,6 @@
 """Director home dashboard - one round-trip for the landing page."""
 import strawberry
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from strawberry.types import Info
 
@@ -27,7 +28,8 @@ class Query:
         from apps.meetings.models import ActionItem, Meeting
         from apps.notifications.models import Notification
         from apps.resolutions.models import Resolution
-        from apps.resolutions.services import is_eligible
+        from apps.compliance.models import PolicyAttestation
+        from apps.resolutions.services import filter_eligible
 
         user = get_user(info)
         boards = visible_board_ids(user)
@@ -38,12 +40,12 @@ class Query:
         return DashboardStats(
             upcoming_meetings=Meeting.objects.filter(board_id__in=boards, ends_at__gte=timezone.now())
             .exclude(status__in=["DRAFT", "CANCELLED"]).count(),
-            pending_votes=sum(1 for r in open_res if is_eligible(r, user)),
+            pending_votes=len(filter_eligible(open_res, user)),
             open_action_items=actions.filter(status__in=["OPEN", "IN_PROGRESS"]).count(),
             overdue_action_items=actions.filter(status="OVERDUE").count(),
             unread_papers=papers.count(),
-            pending_attestations=sum(
-                1 for p in policies if not p.attestations.filter(user=user, policy_version=p.version).exists()
-            ),
+            pending_attestations=policies.exclude(
+                Exists(PolicyAttestation.objects.filter(policy=OuterRef("pk"), user=user, policy_version=OuterRef("version")))
+            ).count(),
             unread_notifications=Notification.objects.filter(user=user, read_at__isnull=True).count(),
         )

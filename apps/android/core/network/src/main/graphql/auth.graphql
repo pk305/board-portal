@@ -1,0 +1,66 @@
+# Sign-in, MFA and session operations. Same contract as the web app
+# (frontend/src/features/auth/data/*.graphql); the refresh token is returned in the body
+# because a native app has no server-side cookie handler.
+
+fragment SessionUser on UserType {
+  id
+  email
+  fullName
+  initials
+  firstName
+  role
+  title
+}
+
+mutation Login($email: String!, $password: String!) {
+  login(email: $email, password: $password) {
+    accessToken
+    refreshToken
+    mfaRequired
+    mfaEnrolmentRequired
+    mfaToken
+    passwordChangeRequired
+    passwordChangeToken
+    user { ...SessionUser }
+  }
+}
+
+mutation VerifyMfa($mfaToken: String!, $code: String!) {
+  verifyMfa(mfaToken: $mfaToken, code: $code) {
+    accessToken
+    refreshToken
+    passwordChangeRequired
+    passwordChangeToken
+    user { ...SessionUser }
+  }
+}
+
+mutation BeginMfaEnrolment($mfaToken: String!) {
+  beginMfaEnrolmentWithChallenge(mfaToken: $mfaToken) {
+    otpauthUri
+    secret
+  }
+}
+
+mutation CompletePasswordChange($token: String!, $newPassword: String!) {
+  completePasswordChange(passwordChangeToken: $token, newPassword: $newPassword) {
+    accessToken
+    refreshToken
+    user { ...SessionUser }
+  }
+}
+
+mutation RefreshSession($refreshToken: String!) {
+  refreshToken(refreshToken: $refreshToken) {
+    accessToken
+    refreshToken
+  }
+}
+
+mutation Logout($refreshToken: String!) {
+  logout(refreshToken: $refreshToken) { ok }
+}
+
+query Me {
+  me { ...SessionUser }
+}

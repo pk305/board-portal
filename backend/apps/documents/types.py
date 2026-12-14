@@ -63,7 +63,13 @@ class DocumentType:
 
     @strawberry_django.field
     def read_by_me(self, root: Document, info: strawberry.Info) -> bool:
-        return root.access_logs.filter(user=info.context.request.user).exists()
+        from apps.core.request_cache import memo, memo_active
+
+        user = info.context.request.user
+        if memo_active():  # one query per request for a list of papers, not one per paper
+            return root.pk in memo(("documents_read_by", user.pk), lambda: set(
+                DocumentAccessLog.objects.filter(user=user).order_by().values_list("document_id", flat=True).distinct()))
+        return root.access_logs.filter(user=user).exists()
 
     @strawberry_django.field(only=["board_id"])
     def board_name(self, root: Document) -> str | None:
@@ -74,6 +80,28 @@ class DocumentType:
         from .services import can_manage_record
 
         return can_manage_record(info.context.request.user, root)
+
+    @strawberry_django.field(description="M04-R7: may the viewer archive this record (manager, not under legal hold).")
+    def can_archive(self, root: Document, info: strawberry.Info) -> bool:
+        from .services import can_archive
+
+        return can_archive(info.context.request.user, root)
+
+    @strawberry_django.field(description="May the viewer upload a new version of this document.")
+    def can_add_version(self, root: Document, info: strawberry.Info) -> bool:
+        from .services import can_add_version
+
+        return can_add_version(info.context.request.user, root)
+
+    @strawberry_django.field(description="M04: read receipts and access log (board chair/secretary; auditors).")
+    def can_view_read_receipts(self, root: Document, info: strawberry.Info) -> bool:
+        from .services import can_view_read_receipts
+
+        return can_view_read_receipts(info.context.request.user, root)
+
+    @strawberry_django.field(only=["folder_id"])
+    def folder_id(self, root: Document) -> strawberry.ID | None:
+        return strawberry.ID(str(root.folder_id)) if root.folder_id else None
 
     @strawberry_django.field(description="MC6 maker: may the viewer put this record forward for disposal.")
     def can_submit_disposal(self, root: Document, info: strawberry.Info) -> bool:
@@ -106,6 +134,14 @@ class FolderType:
     classification: auto
     children: list["FolderType"]
 
+    @strawberry_django.field(only=["board_id"])
+    def board_id(self, root: Folder) -> strawberry.ID | None:
+        return strawberry.ID(str(root.board_id)) if root.board_id else None
+
+    @strawberry_django.field(only=["board_id"])
+    def board_name(self, root: Folder) -> str | None:
+        return root.board.name if root.board_id else None
+
 
 @strawberry_django.type(Annotation)
 class AnnotationType:
@@ -118,6 +154,10 @@ class AnnotationType:
     shared_with_board: auto
     created_at: auto
     user: UserType
+
+    @strawberry_django.field(only=["user_id"], description="Only the author may delete a note.")
+    def can_delete(self, root: Annotation, info: strawberry.Info) -> bool:
+        return root.user_id == info.context.request.user.id
 
 
 @strawberry_django.type(DocumentAccessLog)
@@ -146,8 +186,10 @@ class DownloadLink:
 @strawberry.type
 class ReadStatus:
     user: UserType
+    position: str
     opened: bool
     last_opened_at: str | None
+    times_opened: int
 
 
 @strawberry.input

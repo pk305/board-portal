@@ -154,18 +154,90 @@ protection", for TLS, WAF, backups, logging and recovery targets.
   time 8 hours, audit chain verified after restore):
   [`ops/backup/RUNBOOK.md`](ops/backup/RUNBOOK.md).
 
+## Accessibility and performance tests
+
+Document 06 ("Testing and assurance") requires WCAG 2.2 level AA on core
+journeys and pages under 3 seconds (papers under 5 seconds) for 95% of requests
+on a 10 Mbps link (documents 01 and 04). Three automated suites guard them;
+the formal week-7 test reports (DL13) still include manual screen-reader
+checks and a staging load test.
+
+- **API performance budgets** (`backend/apps/core/tests/test_performance.py`,
+  part of `make test`). Seeds the demo data and runs every query the core
+  screens send, read from `frontend/src/features/*/data/*.graphql`, as the
+  company secretary and as a director. Fails on errors, on N+1 queries (the same
+  SQL more than 5 times in one request), on more than 60 SQL queries, on more
+  than 1 second of server time or on more than 256 KB of JSON. Known problems
+  owned by other work are listed in `KNOWN_N_PLUS_ONE` (empty by gate G3).
+
+  ```bash
+  cd backend
+  PERF_REPORT=1 uv run python manage.py test apps.core.tests.test_performance   # table of ms / SQL / bytes
+  PERF_TRACE=1  uv run python manage.py test apps.core.tests.test_performance   # where repeated SQL comes from
+  ```
+
+- **Accessibility** (`frontend/e2e/a11y`, Playwright and axe-core). Signs in as
+  the company secretary and a director and checks the WCAG 2.0 to 2.2 A and AA
+  rules on the core journeys (sign-in, dashboard, meetings and board pack,
+  papers, approvals, resolutions and voting, compliance, risk, evaluations,
+  profile and MFA), plus the skip link and focus handling in dialogs. Known
+  issues are listed in `frontend/e2e/a11y/known-issues.ts` (empty by gate G3).
+  `pnpm lint` also applies the jsx-a11y recommended rules.
+- **Page load** (`frontend/e2e/perf`). Times each core screen on an emulated
+  10 Mbps link (30 ms round trip), from navigation until its data is shown;
+  every sample must be under 3 seconds, and the first visit must transfer
+  under 2.5 MB.
+
+The browser suites need the seeded API and a production build of the web app
+on their own ports, so they don't clash with `make dev` / `pnpm dev`:
+
+```bash
+# once: a separate database with demo data
+createdb portal_e2e
+cd backend
+export DATABASE_URL=postgres://portal:<password>@localhost:5432/portal_e2e
+uv run python manage.py migrate --noinput && uv run python manage.py seed_demo --no-files
+CORS_ALLOWED_ORIGINS=http://127.0.0.1:3100 FRONTEND_URL=http://127.0.0.1:3100 MFA_REQUIRED=false \
+  uv run python manage.py runserver 127.0.0.1:8100 --noreload
+
+# another terminal
+cd frontend
+pnpm exec playwright install chromium        # once
+pnpm build
+PUBLIC_API_URL=http://127.0.0.1:8100 GRAPHQL_INTERNAL_URL=http://127.0.0.1:8100/graphql/ \
+  PUBLIC_STORAGE_URL=http://127.0.0.1:9000 pnpm exec next start -p 3100 -H 127.0.0.1
+
+# a third terminal
+cd frontend
+pnpm test:a11y      # or pnpm test:perf, or pnpm test:e2e for both
+```
+
+`pnpm build` writes `frontend/.next`, which a running `pnpm dev` also uses, so
+stop the dev server first (or build in a copy of the tree). In CI the
+**e2e** job does all of this against the PostgreSQL and Redis service
+containers and uploads the Playwright reports.
+
+Not automated yet: opening a paper within 5 seconds (needs object storage;
+measure in staging) and load with many concurrent users (run a load test
+against staging before go-live).
+
 ## CI and supply chain
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) follows the pipeline in
 document 05:
 
 - **API**: install with `uv sync --locked`, PostgreSQL 16 and Redis 8 service
-  containers, system checks, migration check, test suite, `check --deploy`
+  containers, system checks, migration check, test suite (with the API
+  performance budgets), `check --deploy`
   with production settings, GraphQL schema drift check, `pip-audit` of the
   locked dependencies.
 - **Web**: pnpm from `packageManager`, `pnpm install --frozen-lockfile`,
   code generation drift check, lint, type check, production build, `pnpm audit`
   (high and critical fail).
+- **Accessibility and page load** (e2e): the API is migrated, seeded and
+  started, and the web app is built and started. Then the Playwright suites
+  run: axe-core WCAG 2.2 AA checks on the core journeys, and page timing on
+  an emulated 10 Mbps link.
 - **Licences**: `scripts/check_licences.py` checks every locked Python and
   JavaScript package against the allowed list.
 - **Images** (on `main` and `v*` tags, after all checks pass): API and web

@@ -105,6 +105,14 @@ approval = "pending Group Legal (TD2)"
 ecosystem = "npm"
 package = "axe-core"
 licence = "MPL-2.0"
-scope = "dev"         # accessibility rules for ESLint (jsx-a11y); not shipped
+scope = "dev"         # accessibility rules for ESLint (jsx-a11y) and the Playwright a11y suite; not shipped
 reason = "File-level weak copyleft, used unchanged as a lint tool."
+approval = "pending Group Legal (TD2)"
+
+[[exception]]
+ecosystem = "npm"
+package = "@axe-core/playwright"
+licence = "MPL-2.0"
+scope = "dev"         # runs axe-core in the Playwright accessibility suite (pnpm test:a11y); not shipped
+reason = "File-level weak copyleft, used unchanged as a test tool (WCAG 2.2 AA checks, document 06)."
 approval = "pending Group Legal (TD2)"

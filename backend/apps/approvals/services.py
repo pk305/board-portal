@@ -107,9 +107,24 @@ def _target_filter(target) -> Q:
     return Q(content_type=ct, object_id=str(target.pk))
 
 
+def _pending_by_object(ct) -> dict[str, list[ApprovalRequest]]:
+    grouped: dict[str, list[ApprovalRequest]] = {}
+    for req in (ApprovalRequest.objects.filter(content_type=ct, status=S.PENDING)
+                .select_related("maker").order_by("-submitted_at")):
+        grouped.setdefault(req.object_id, []).append(req)
+    return grouped
+
+
 def pending_requests_for(target) -> list[ApprovalRequest]:
     if target is None or target.pk is None:
         return []
+    from apps.core.request_cache import memo, memo_active
+
+    if memo_active():
+        # List screens ask this for every row: read the pending requests for the record type once
+        # per GraphQL query (pending requests are few), not once per row.
+        ct = ContentType.objects.get_for_model(target.__class__)
+        return list(memo(("pending_requests", ct.pk), lambda: _pending_by_object(ct)).get(str(target.pk), []))
     return list(ApprovalRequest.objects.filter(_target_filter(target), status=S.PENDING).select_related("maker"))
 
 

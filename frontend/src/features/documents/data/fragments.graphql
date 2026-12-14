@@ -4,3 +4,11 @@ fragment PendingRecordApproval on PendingApproval {
   makerName
   submittedAt
 }
+
+fragment LibraryFolder on FolderType {
+  id
+  name
+  classification
+  boardId
+  boardName
+}

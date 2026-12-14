@@ -11,11 +11,17 @@ query RiskOverview($entityId: ID) {
     impact
     count
   }
-  risks(entityId: $entityId) {
+  # All statuses: the page hides closed risks unless asked, and maintainers can reopen them.
+  risks(entityId: $entityId, status: null) {
     id
     code
     title
+    description
     category
+    status
+    controls
+    inherentLikelihood
+    inherentImpact
     residualLikelihood
     residualImpact
     residualScore
@@ -24,6 +30,12 @@ query RiskOverview($entityId: ID) {
     appetite
     treatment
     nextReviewOn
+    lastReviewedOn
+    entity {
+      id
+      shortName
+      name
+    }
     owner {
       id
       fullName
@@ -32,6 +44,9 @@ query RiskOverview($entityId: ID) {
       id
       name
       unit
+      amberThreshold
+      redThreshold
+      direction
       latestRag
       latestConfirmed
       readings(last: 4) {
@@ -66,9 +81,11 @@ query RiskOverview($entityId: ID) {
     name
     placementType
     lineOfBusiness
+    inceptionDate
     currency
     retention
     limit
+    premium
     leadReinsurer
     leadSecurityRating
     placedPercent
@@ -81,5 +98,14 @@ query RiskOverview($entityId: ID) {
       shortName
       name
     }
+  }
+}
+
+# Owner picker for risk maintainers (RISK_EDITORS only).
+query RiskOwnerOptions {
+  riskOwnerOptions {
+    id
+    fullName
+    email
   }
 }

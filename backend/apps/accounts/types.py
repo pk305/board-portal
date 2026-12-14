@@ -37,11 +37,11 @@ class UserType:
     last_login: auto
     date_joined: auto
 
-    @strawberry_django.field
+    @strawberry_django.field(only=["first_name", "last_name", "email"])
     def full_name(self, root: User) -> str:
         return root.get_full_name() or root.email
 
-    @strawberry_django.field
+    @strawberry_django.field(only=["first_name", "last_name", "email"])
     def initials(self, root: User) -> str:
         return ((root.first_name[:1] + root.last_name[:1]) or root.email[:2]).upper()
 

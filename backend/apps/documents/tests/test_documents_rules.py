@@ -192,7 +192,7 @@ class IntegrityTest(DocumentTestBase):
 
     def test_new_version_is_verified(self):
         doc_id = self.upload(self.sec, self.item)["data"]["createDocument"]["id"]
-        q = "mutation($id:ID!,$f:FileInput!){ addDocumentVersion(documentId:$id, file:$f){ id } }"
+        q = "mutation($id:ID!,$f:FileInput!){ addDocumentVersion(documentId:$id, file:$f, changeNote:\"Corrected figures\"){ id } }"
         bad = self.stored(key="documents/v2/paper.pdf", sha256="f" * 64)
         self.assertIn("errors", self.gql(self.sec, q, {"id": doc_id, "f": bad}))
         good = self.stored(data=PDF + b"v2", key="documents/v2/paper.pdf")

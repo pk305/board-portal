@@ -124,6 +124,9 @@ type AnnotationType {
   sharedWithBoard: Boolean!
   createdAt: DateTime!
   user: UserType!
+
+  """Only the author may delete a note."""
+  canDelete: Boolean!
 }
 
 input AnswerInput {
@@ -638,6 +641,18 @@ type DocumentType {
   """Records controls (archive, place a legal hold, request its removal)."""
   canManageRecord: Boolean!
 
+  """
+  M04-R7: may the viewer archive this record (manager, not under legal hold).
+  """
+  canArchive: Boolean!
+
+  """May the viewer upload a new version of this document."""
+  canAddVersion: Boolean!
+
+  """M04: read receipts and access log (board chair/secretary; auditors)."""
+  canViewReadReceipts: Boolean!
+  folderId: ID
+
   """MC6 maker: may the viewer put this record forward for disposal."""
   canSubmitDisposal: Boolean!
 
@@ -940,6 +955,10 @@ type FolderType {
   name: String!
   classification: DocumentsFolderClassificationEnum!
   children: [FolderType!]!
+
+  """Empty = visible to every portal user"""
+  boardId: ID
+  boardName: String
 }
 
 input GiftInput {
@@ -980,8 +999,16 @@ The `JSON` scalar type represents JSON values as specified by [ECMA-404](https:/
 """
 scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
 
+input KriInput {
+  name: String!
+  amberThreshold: Decimal!
+  redThreshold: Decimal!
+  unit: String! = "%"
+  direction: String! = "HIGHER_IS_WORSE"
+}
+
 """
-KriReading(id, recorded_by, recorded_at, confirmed_by, confirmed_at, rejected_by, rejected_at, rejection_reason, kri, period_end, value, commentary)
+KriReading(id, recorded_by, recorded_at, confirmed_by, confirmed_at, rejected_by, rejected_at, rejection_reason, kri, period_end, value, commentary, rag)
 """
 type KriReadingType {
   id: ID!
@@ -1403,7 +1430,7 @@ type Mutation {
   updateActionItem(id: ID!, status: String = null, updateNote: String = null): ActionItemType!
   requestUploadUrl(fileName: String!, mimeType: String!, sizeBytes: Int!): UploadTicket!
   createDocument(data: DocumentInput!): DocumentType!
-  addDocumentVersion(documentId: ID!, file: FileInput!, changeNote: String! = ""): DocumentType!
+  addDocumentVersion(documentId: ID!, file: FileInput!, changeNote: String!): DocumentType!
   documentLink(documentId: ID!, download: Boolean! = false, versionId: ID = null): DownloadLink!
   addAnnotation(versionId: ID!, note: String!, page: Int! = 1, x: Float = null, y: Float = null, highlightedText: String! = "", sharedWithBoard: Boolean! = false): AnnotationType!
   deleteAnnotation(id: ID!): Boolean!
@@ -1445,6 +1472,7 @@ type Mutation {
   approvePolicy(id: ID!): PolicyType!
   rejectPolicyApproval(id: ID!, reason: String!): PolicyType!
   upsertRisk(data: RiskInput!, id: ID = null): RiskType!
+  upsertKri(data: KriInput!, riskId: ID = null, id: ID = null): KriType!
   recordKri(kriId: ID!, periodEnd: Date!, value: Decimal!, commentary: String! = ""): KriType!
   confirmKriReading(id: ID!): KriReadingType!
   rejectKriReading(id: ID!, reason: String!): KriReadingType!
@@ -1577,6 +1605,11 @@ input PlacementInput {
   leadReinsurer: String! = ""
   leadSecurityRating: String! = ""
   placedPercent: Decimal! = "100"
+
+  """
+  PROPOSED, BOUND or EXPIRED; BOARD_APPROVED is set only through MC14. Omitted keeps the current status
+  """
+  status: String = null
 }
 
 """
@@ -1638,6 +1671,9 @@ type Query {
   folders(boardId: ID = null): [FolderType!]!
   annotations(versionId: ID!): [AnnotationType!]!
   documentReadStatus(documentId: ID!): [ReadStatus!]!
+
+  """May the viewer create folders and upload to the group-wide library."""
+  canManageGroupLibrary: Boolean!
   documentAccessLog(documentId: ID!): [DocumentAccessLogType!]!
   documentsDueForDisposal: [DocumentType!]!
   resolutions(boardId: ID = null, status: String = null): [ResolutionType!]!
@@ -1654,6 +1690,9 @@ type Query {
   fitAndProper: [FitAndProperType!]!
   complianceSummary: ComplianceSummary!
   risks(entityId: ID = null, category: String = null, status: String = "OPEN"): [RiskType!]!
+
+  """People who may own a risk, for the risk maintainers' owner picker"""
+  riskOwnerOptions: [UserType!]!
   riskHeatmap(entityId: ID = null, residual: Boolean! = true): [HeatmapCell!]!
   capitalPositions(entityId: ID = null, last: Int! = 8): [CapitalPositionType!]!
   reinsurancePlacements(entityId: ID = null, activeOnly: Boolean! = true): [ReinsurancePlacementType!]!
@@ -1702,8 +1741,10 @@ type QuestionResult {
 
 type ReadStatus {
   user: UserType!
+  position: String!
   opened: Boolean!
   lastOpenedAt: String
+  timesOpened: Int!
 }
 
 """
@@ -1953,6 +1994,11 @@ input RiskInput {
   treatment: String! = "REDUCE"
   controls: String! = ""
   nextReviewOn: Date = null
+
+  """
+  OPEN, MONITORING or CLOSED; omitted keeps the current status (OPEN when new)
+  """
+  status: String = null
 }
 
 """key risk indicator | direction"""

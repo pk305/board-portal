@@ -1,5 +1,5 @@
-mutation DocumentLink($documentId: ID!, $download: Boolean! = false) {
-  documentLink(documentId: $documentId, download: $download) {
+mutation DocumentLink($documentId: ID!, $download: Boolean! = false, $versionId: ID) {
+  documentLink(documentId: $documentId, download: $download, versionId: $versionId) {
     url
     expiresInSeconds
     watermarked
@@ -51,5 +51,35 @@ mutation SubmitDocumentDisposal($id: ID!, $reason: String!) {
     disposalApproval {
       ...PendingRecordApproval
     }
+  }
+}
+
+mutation DeleteAnnotation($id: ID!) {
+  deleteAnnotation(id: $id)
+}
+
+mutation AddDocumentVersion($documentId: ID!, $file: FileInput!, $changeNote: String!) {
+  addDocumentVersion(documentId: $documentId, file: $file, changeNote: $changeNote) {
+    id
+    updatedAt
+    currentVersion {
+      id
+      versionNumber
+      fileName
+      mimeType
+      sizeBytes
+    }
+  }
+}
+
+# M04-R7: archived, never deleted; refused while under legal hold.
+mutation ArchiveDocument($id: ID!) {
+  archiveDocument(id: $id)
+}
+
+mutation CreateFolder($name: String!, $boardId: ID, $parentId: ID, $classification: String!) {
+  createFolder(name: $name, boardId: $boardId, parentId: $parentId, classification: $classification) {
+    id
+    name
   }
 }

@@ -57,6 +57,19 @@ def is_eligible(resolution: Resolution, user) -> bool:
     return bool(getattr(user, "is_authenticated", False)) and eligible_users(resolution).filter(pk=user.pk).exists()
 
 
+def filter_eligible(resolutions, user) -> list[Resolution]:
+    """The resolutions in `resolutions` (a QuerySet) that `user` may vote on: bulk ``is_eligible``.
+
+    Snapshotted resolutions (every opened one) are filtered in SQL; the rare ones
+    without a snapshot fall back to the live rule one by one.
+    """
+    if not getattr(user, "is_authenticated", False):
+        return []
+    snapshotted = resolutions.filter(voters_snapshot_at__isnull=False, eligible_voters=user)
+    live = [r for r in resolutions.filter(voters_snapshot_at__isnull=True) if is_eligible(r, user)]
+    return [*snapshotted, *live]
+
+
 def eligible_voters(resolution: Resolution):
     """Compatibility shim: memberships of the eligible users, for ``.filter(user=...)`` checks.
 

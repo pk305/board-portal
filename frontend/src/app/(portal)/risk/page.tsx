@@ -17,9 +17,10 @@ import {
   RejectKriReadingDocument,
   RejectPlacementApprovalDocument,
 } from "@/features/risk/data/__generated__/mutations.generated";
-import { RiskOverviewDocument } from "@/features/risk/data/__generated__/queries.generated";
+import { RiskOverviewDocument, type RiskOverviewQuery } from "@/features/risk/data/__generated__/queries.generated";
 import { ApprovalNote, CheckButtons, CheckDialog, DraftBadge, type CheckMode } from "@/features/risk/MakerChecker";
 import { RecordCapitalDialog, RecordKriDialog } from "@/features/risk/RecordFigure";
+import { KriDialog, PlacementDialog, RiskDialog } from "@/features/risk/RiskMaintenance";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useHashScroll } from "@/hooks/use-hash-scroll";
 import { fmtDateShort, fmtDateTime, fmtMoney, fmtPct, humanize } from "@/lib/format";
@@ -54,6 +55,12 @@ function Heatmap({ cells }: { cells: { likelihood: number; impact: number; count
 }
 
 type CheckKind = "capital" | "kri" | "placement";
+type RiskRow = RiskOverviewQuery["risks"][number];
+// M07 maintenance dialogs (risks, KRI definitions, placements).
+type Editing =
+  | { kind: "risk"; risk?: RiskRow }
+  | { kind: "kri"; risk: RiskRow; kri?: RiskRow["kris"][number] }
+  | { kind: "placement"; placement?: RiskOverviewQuery["reinsurancePlacements"][number] };
 type Check = { kind: CheckKind; mode: CheckMode; id: string; title: string; description: ReactNode };
 
 /** Who recorded a figure and who confirmed or returned it (MC-R6), for the tables. */
@@ -74,11 +81,18 @@ export default function RiskPage() {
   const { data, loading, error, refetch } = useQuery(RiskOverviewDocument, { variables: { entityId } });
   useHashScroll(!!data);
   const [check, setCheck] = useState<Check | null>(null);
-  // MC13 makers: administrators and executives (RISK_EDITORS on the server).
+  // MC13 makers and M07 maintainers: administrators and executives (RISK_EDITORS on the server).
   const { hasRole } = useAuth();
   const canRecord = hasRole("SUPER_ADMIN", "COMPANY_SECRETARY", "EXECUTIVE");
   const [recording, setRecording] = useState<"kri" | "capital" | null>(null);
   const recorded = () => { setRecording(null); refetch(); };
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const edited = () => { setEditing(null); refetch(); };
+  const [showClosed, setShowClosed] = useState(false);
+  const activeRisks = data?.risks.filter((r) => r.status !== "CLOSED") ?? [];
+  const closedCount = (data?.risks.length ?? 0) - activeRisks.length;
+  const registerRisks = showClosed ? (data?.risks ?? []) : activeRisks;
+  const entityOptions = data?.entities.map((e) => ({ id: e.id, label: e.name })) ?? [];
   const done = () => { setCheck(null); refetch(); };
   const [confirmCap, confirmCapState] = useMutation(ConfirmCapitalPositionDocument, { onCompleted: done });
   const [rejectCap, rejectCapState] = useMutation(RejectCapitalPositionDocument, { onCompleted: done });
@@ -112,11 +126,11 @@ export default function RiskPage() {
   for (const c of data?.capitalPositions ?? []) if (!latestByEntity.has(c.entity.id)) latestByEntity.set(c.entity.id, c);
   const below = [...latestByEntity.values()].filter((c) => !c.compliant);
   const belowMinimum = below.length;
-  const critical = data?.risks.filter((r) => r.rating === "CRITICAL" || r.rating === "HIGH").length ?? 0;
-  const red = data?.risks.flatMap((r) => r.kris).filter((k) => k.latestRag === "RED") ?? [];
+  const critical = activeRisks.filter((r) => r.rating === "CRITICAL" || r.rating === "HIGH").length;
+  const red = activeRisks.flatMap((r) => r.kris).filter((k) => k.latestRag === "RED");
   const redKris = red.length;
   const capToCheck = data?.capitalPositions.filter((c) => c.canConfirm || c.canReject) ?? [];
-  const kriToCheck = data?.risks.flatMap((r) => r.kris.flatMap((k) => k.readings.filter((x) => x.canConfirm || x.canReject).map((x) => ({ k, x, r })))) ?? [];
+  const kriToCheck = activeRisks.flatMap((r) => r.kris.flatMap((k) => k.readings.filter((x) => x.canConfirm || x.canReject).map((x) => ({ k, x, r }))));
   const placementsToCheck = data?.reinsurancePlacements.filter((t) => t.canApprove || t.canRejectApproval) ?? [];
 
   return (
@@ -217,36 +231,68 @@ export default function RiskPage() {
           </div>
 
           <SectionCard id="register" title="Risk register" className="mt-6"
-            action={canRecord && (data?.risks.some((r) => r.kris.length > 0) ?? false) && <Button size="sm" variant="outline" onClick={() => setRecording("kri")}>Record KRI reading</Button>}>
-            <Table>
-              <TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Risk</TableHead><TableHead>Category</TableHead><TableHead className="num">Inherent</TableHead><TableHead className="num">Residual</TableHead><TableHead>Rating</TableHead><TableHead>Treatment</TableHead><TableHead>KRIs</TableHead><TableHead>Owner</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {data?.risks.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-semibold">{r.code}</TableCell>
-                    <TableCell>{r.title}</TableCell>
-                    <TableCell className="text-xs">{humanize(r.category)}</TableCell>
-                    <TableCell className="num">{r.inherentScore}</TableCell>
-                    <TableCell className="num font-semibold">{r.residualScore}</TableCell>
-                    <TableCell><StatusBadge value={r.rating} /></TableCell>
-                    <TableCell className="text-xs">{humanize(r.treatment)}</TableCell>
-                    <TableCell className="text-xs">{r.kris.map((k) => (
-                      <div key={k.id} className="flex flex-wrap items-center gap-1">
-                        {k.name}: <strong>{k.readings[0]?.value}{k.unit}</strong> <StatusBadge value={k.latestRag} />
-                        <DraftBadge status={k.readings[0]?.confirmationStatus} reason={k.readings[0]?.rejectionReason} />
-                      </div>
-                    ))}</TableCell>
-                    <TableCell className="text-xs">{r.owner?.fullName}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            action={
+              <div className="flex flex-wrap gap-2">
+                {closedCount > 0 && (
+                  <Button size="sm" variant="ghost" aria-pressed={showClosed} onClick={() => setShowClosed(!showClosed)}>
+                    {showClosed ? "Hide closed" : `Show closed (${closedCount})`}
+                  </Button>
+                )}
+                {canRecord && activeRisks.some((r) => r.kris.length > 0) && <Button size="sm" variant="outline" onClick={() => setRecording("kri")}>Record KRI reading</Button>}
+                {canRecord && <Button size="sm" onClick={() => setEditing({ kind: "risk" })}>New risk</Button>}
+              </div>
+            }>
+            {registerRisks.length ? (
+              <Table>
+                <TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Risk</TableHead><TableHead>Category</TableHead><TableHead className="num">Inherent</TableHead><TableHead className="num">Residual</TableHead><TableHead>Rating</TableHead><TableHead>Treatment</TableHead><TableHead>KRIs</TableHead><TableHead>Owner</TableHead>{canRecord && <TableHead><span className="sr-only">Actions</span></TableHead>}</TableRow></TableHeader>
+                <TableBody>
+                  {registerRisks.map((r) => (
+                    <TableRow key={r.id} className={cn(r.status === "CLOSED" && "opacity-60")}>
+                      <TableCell className="font-semibold">{r.code}</TableCell>
+                      <TableCell>
+                        {r.title}
+                        <span className="block text-xs text-muted-foreground">{r.entity.shortName || r.entity.name}</span>
+                        {r.status !== "OPEN" && <StatusBadge value={r.status} />}
+                      </TableCell>
+                      <TableCell className="text-xs">{humanize(r.category)}</TableCell>
+                      <TableCell className="num">{r.inherentScore}</TableCell>
+                      <TableCell className="num font-semibold">{r.residualScore}</TableCell>
+                      <TableCell><StatusBadge value={r.rating} /></TableCell>
+                      <TableCell className="text-xs">{humanize(r.treatment)}</TableCell>
+                      <TableCell className="text-xs">
+                        {r.kris.map((k) => (
+                          <div key={k.id} className="flex flex-wrap items-center gap-1">
+                            {k.name}: <strong>{k.readings[0]?.value}{k.readings[0] && k.unit}</strong> <StatusBadge value={k.latestRag} />
+                            <DraftBadge status={k.readings[0]?.confirmationStatus} reason={k.readings[0]?.rejectionReason} />
+                            {canRecord && (
+                              <Button size="xs" variant="link" className="min-w-6 px-1.5" aria-label={`Edit indicator ${k.name}`}
+                                onClick={() => setEditing({ kind: "kri", risk: r, kri: k })}>Edit</Button>
+                            )}
+                          </div>
+                        ))}
+                        {canRecord && (
+                          <Button size="xs" variant="link" className="-ml-1.5 min-w-6 px-1.5" aria-label={`Add indicator to ${r.code}`}
+                            onClick={() => setEditing({ kind: "kri", risk: r })}>Add indicator</Button>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs">{r.owner?.fullName}</TableCell>
+                      {canRecord && (
+                        <TableCell>
+                          <Button size="sm" variant="outline" aria-label={`Edit risk ${r.code}`} onClick={() => setEditing({ kind: "risk", risk: r })}>Edit</Button>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : <EmptyState>No risks recorded.</EmptyState>}
           </SectionCard>
 
-          <SectionCard id="reinsurance" title="Reinsurance placements" subtitle="Arranged for clients by the reinsurance broker" className="mt-6">
+          <SectionCard id="reinsurance" title="Reinsurance placements" subtitle="Arranged for clients by the reinsurance broker" className="mt-6"
+            action={canRecord && <Button size="sm" onClick={() => setEditing({ kind: "placement" })}>New placement</Button>}>
             {data?.reinsurancePlacements.length ? (
               <Table>
-                <TableHeader><TableRow><TableHead>Placement</TableHead><TableHead>Client</TableHead><TableHead>Type</TableHead><TableHead>Line</TableHead><TableHead className="num">Retention</TableHead><TableHead className="num">Limit</TableHead><TableHead>Lead / rating</TableHead><TableHead className="num">Placed</TableHead><TableHead>Expiry</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>Placement</TableHead><TableHead>Client</TableHead><TableHead>Type</TableHead><TableHead>Line</TableHead><TableHead className="num">Retention</TableHead><TableHead className="num">Limit</TableHead><TableHead>Lead / rating</TableHead><TableHead className="num">Placed</TableHead><TableHead>Expiry</TableHead><TableHead>Status</TableHead>{canRecord && <TableHead><span className="sr-only">Actions</span></TableHead>}</TableRow></TableHeader>
                 <TableBody>
                   {data.reinsurancePlacements.map((t) => (
                     <TableRow key={t.id}>
@@ -269,6 +315,11 @@ export default function RiskPage() {
                           </Button>
                         )}
                       </TableCell>
+                      {canRecord && (
+                        <TableCell>
+                          <Button size="sm" variant="outline" aria-label={`Edit placement ${t.name}`} onClick={() => setEditing({ kind: "placement", placement: t })}>Edit</Button>
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))}
                 </TableBody>
@@ -279,11 +330,18 @@ export default function RiskPage() {
       )}
       {recording === "kri" && (
         <RecordKriDialog onClose={() => setRecording(null)} onDone={recorded}
-          kris={data?.risks.flatMap((r) => r.kris.map((k) => ({ id: k.id, label: `${r.code} · ${k.name}${k.unit ? ` (${k.unit})` : ""}` }))) ?? []} />
+          kris={activeRisks.flatMap((r) => r.kris.map((k) => ({ id: k.id, label: `${r.code} · ${k.name}${k.unit ? ` (${k.unit})` : ""}` })))} />
       )}
       {recording === "capital" && (
         <RecordCapitalDialog onClose={() => setRecording(null)} onDone={recorded}
-          entities={data?.entities.map((e) => ({ id: e.id, label: e.name })) ?? []} />
+          entities={entityOptions} />
+      )}
+      {editing?.kind === "risk" && (
+        <RiskDialog risk={editing.risk} entities={entityOptions} defaultEntityId={entityId} onClose={() => setEditing(null)} onDone={edited} />
+      )}
+      {editing?.kind === "kri" && <KriDialog risk={editing.risk} kri={editing.kri} onClose={() => setEditing(null)} onDone={edited} />}
+      {editing?.kind === "placement" && (
+        <PlacementDialog placement={editing.placement} entities={entityOptions} defaultEntityId={entityId} onClose={() => setEditing(null)} onDone={edited} />
       )}
       {check && (
         <CheckDialog key={`${check.kind}-${check.mode}-${check.id}`} mode={check.mode} title={check.title} description={check.description}

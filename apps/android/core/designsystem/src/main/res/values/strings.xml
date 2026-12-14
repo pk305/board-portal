@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared copy. British English. No message repeats server text (S4). -->
+<resources>
+    <string name="error_offline">We can\'t reach the portal right now. Check your connection and try again, or contact the company secretary.</string>
+    <string name="error_insecure">The connection to the portal could not be verified, so nothing was sent. Try another network, or contact the company secretary.</string>
+    <string name="error_session">Your session has ended. Please sign in again.</string>
+    <string name="error_sign_in">Invalid email or password. After repeated failed attempts the account is locked for a while; contact the company secretary if you need help.</string>
+    <string name="error_not_allowed">You don\'t have access to this. If you think you should, contact the company secretary.</string>
+    <string name="error_unexpected">Something went wrong. Try again in a moment.</string>
+    <string name="restricted_notice">Restricted system. Access is logged and monitored.</string>
+    <string name="retry">Try again</string>
+</resources>

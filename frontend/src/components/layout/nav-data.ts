@@ -45,6 +45,8 @@ export const NAV_GROUPS: NavGroup[] = [
           { title: "Policies", url: "/documents?type=POLICY" },
           { title: "Charters", url: "/documents?type=CHARTER" },
           { title: "Financial statements", url: "/documents?type=FINANCIAL_STATEMENT" },
+          // M10 / MC6: records past retention, submitted to Group Legal for disposal approval.
+          { title: "Due for disposal", url: "/documents#disposal", roles: SECRETARIAT },
         ],
       },
     ],

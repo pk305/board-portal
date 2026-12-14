@@ -4,7 +4,7 @@ from datetime import datetime
 import strawberry
 import strawberry_django
 from django.db import transaction
-from django.db.models import Avg, Count, Q
+from django.db.models import Avg, Count, Exists, OuterRef, Q
 from django.utils import timezone
 from strawberry import auto
 from strawberry.types import Info
@@ -12,6 +12,7 @@ from strawberry.types import Info
 from apps.audit.services import log_event
 from apps.core.errors import PermissionDenied, ValidationFailed
 from apps.core.permissions import IsAuthenticated, get_user
+from apps.core.request_cache import memo
 from apps.core.types import check_choice
 from apps.entities.access import (
     assert_can_manage_board,
@@ -31,6 +32,11 @@ class EvaluationQuestionType:
     text: auto
     kind: auto
     order: auto
+
+
+def _submission_count(cycle: EvaluationCycle) -> int:
+    n = getattr(cycle, "submission_count", None)
+    return cycle.submissions.count() if n is None else n
 
 
 @strawberry_django.type(EvaluationCycle)
@@ -61,18 +67,20 @@ class EvaluationCycleType:
     def can_manage(self, root: EvaluationCycle, info: Info) -> bool:
         return can_manage_board(info.context.request.user, root.board_id)
 
+    # The list query annotates these counts (no query per cycle); single cycles fall back to a query.
     @strawberry_django.field
     def response_count(self, root: EvaluationCycle) -> int:
-        return root.submissions.count()
+        return _submission_count(root)
 
     @strawberry_django.field
     def submitted_by_me(self, root: EvaluationCycle, info: Info) -> bool:
-        return root.submissions.filter(user=info.context.request.user).exists()
+        mine = getattr(root, "submitted_by_me", None)
+        return root.submissions.filter(user=info.context.request.user).exists() if mine is None else mine
 
     @strawberry_django.field
     def completion_percent(self, root: EvaluationCycle) -> float:
-        total = voting_members(root.board).count()
-        return round(root.submissions.count() * 100 / total, 1) if total else 0.0
+        total = memo(("voting_members", root.board_id), lambda: voting_members(root.board).count())
+        return round(_submission_count(root) * 100 / total, 1) if total else 0.0
 
 
 @strawberry.type
@@ -136,7 +144,10 @@ class Query:
             ~Q(status=EvaluationCycle.Status.DRAFT) | Q(board_id__in=managed_board_ids(user)))
         if board_id:
             qs = qs.filter(board_id=board_id)
-        return list(qs.select_related("board").order_by("-year", "-created_at"))
+        return list(qs.select_related("board").annotate(
+            submission_count=Count("submissions", distinct=True),
+            submitted_by_me=Exists(EvaluationSubmission.objects.filter(cycle=OuterRef("pk"), user=user)),
+        ).order_by("-year", "-created_at"))
 
     @strawberry.field(permission_classes=[IsAuthenticated])
     def evaluation_results(self, info: Info, cycle_id: strawberry.ID) -> list[QuestionResult]:
@@ -151,9 +162,13 @@ class Query:
         if cycle.anonymous and cycle.submissions.count() < MIN_ANONYMOUS_RESPONSES:
             raise ValidationFailed("At least 3 responses are needed to protect anonymity.")
         out = []
+        # Ordered by the random UUID key, so comment order says nothing about who wrote them.
+        comments_by_question: dict = {}
+        for qid, text in (EvaluationAnswer.objects.filter(question__cycle=cycle).exclude(text="")
+                          .order_by("id").values_list("question_id", "text")):
+            comments_by_question.setdefault(qid, []).append(text)
         for q in cycle.questions.order_by("order", "id").annotate(avg=Avg("answers__rating"), n=Count("answers")):
-            # Ordered by the random UUID key, so comment order says nothing about who wrote them.
-            comments = list(q.answers.exclude(text="").order_by("id").values_list("text", flat=True))
+            comments = comments_by_question.get(q.id, [])
             out.append(QuestionResult(question_id=strawberry.ID(str(q.id)), section=q.section, text=q.text,
                                       average=round(q.avg, 2) if q.avg else None, responses=q.n, comments=comments))
         return out

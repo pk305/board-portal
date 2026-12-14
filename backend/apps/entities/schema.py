@@ -1,6 +1,7 @@
 from datetime import date
 
 import strawberry
+from django.db.models import Prefetch
 from strawberry.types import Info
 
 from apps.approvals import services as approvals
@@ -22,7 +23,11 @@ class Query:
     @strawberry.field(permission_classes=[IsAuthenticated])
     def entities(self, info: Info) -> list[EntityType]:
         get_user(info)
-        return list(Entity.objects.filter(is_active=True))
+        # The board directory lists every entity's boards and seats: load them in four queries.
+        return list(Entity.objects.filter(is_active=True).prefetch_related(
+            Prefetch("boards", queryset=Board.objects.select_related("parent_board")),
+            Prefetch("boards__memberships", queryset=BoardMembership.objects.select_related("user")),
+        ))
 
     @strawberry.field(permission_classes=[IsAuthenticated])
     def my_boards(self, info: Info) -> list[BoardType]:

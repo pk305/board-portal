@@ -81,17 +81,36 @@ class AgendaItemType:
 
     @strawberry_django.field
     def children(self, root: AgendaItem, info: strawberry.Info) -> list["AgendaItemType"]:
+        # One query per meeting, not per item: the visible agenda, grouped by parent.
         from .services import visible_agenda_items
 
-        return list(visible_agenda_items(_request(info).user, root.meeting, root.children.all(), _cache(info)).order_by("order"))
+        cache = _cache(info)
+        key = ("children", root.meeting_id)
+        if key not in cache:
+            grouped: dict = {}
+            items = visible_agenda_items(_request(info).user, root.meeting,
+                                         AgendaItem.objects.filter(meeting_id=root.meeting_id), cache)
+            for item in items.select_related("presenter").order_by("order"):
+                grouped.setdefault(item.parent_id, []).append(item)
+            cache[key] = grouped
+        return cache[key].get(root.pk, [])
 
     @strawberry_django.field
     def documents(
         self, root: AgendaItem, info: strawberry.Info
     ) -> list[Annotated["DocumentType", strawberry.lazy("apps.documents.types")]]:
+        # One query per meeting, not per item: the user's visible papers, grouped by item.
         from apps.documents.access import visible_documents
 
-        return list(visible_documents(info.context.request.user).filter(agenda_item=root))
+        cache = _cache(info)
+        key = ("documents", root.meeting_id)
+        if key not in cache:
+            grouped: dict = {}
+            docs = visible_documents(_request(info).user).filter(agenda_item__meeting_id=root.meeting_id)
+            for doc in docs.select_related("current_version", "board"):
+                grouped.setdefault(doc.agenda_item_id, []).append(doc)
+            cache[key] = grouped
+        return cache[key].get(root.pk, [])
 
 
 @strawberry_django.type(MinutesVersion)
@@ -187,7 +206,7 @@ class MeetingType:
     def agenda(self, root: Meeting, info: strawberry.Info) -> list[AgendaItemType]:
         from .services import visible_agenda_items
 
-        qs = root.agenda_items.filter(parent__isnull=True)
+        qs = root.agenda_items.filter(parent__isnull=True).select_related("presenter")
         return list(visible_agenda_items(_request(info).user, root, qs, _cache(info)).order_by("order"))
 
     @strawberry_django.field
@@ -246,8 +265,10 @@ class MeetingType:
 
     @strawberry_django.field
     def my_rsvp(self, root: Meeting, info: strawberry.Info) -> str | None:
-        a = root.attendance.filter(user=info.context.request.user).first()
-        return a.rsvp if a else None
+        mine = getattr(root, "_my_attendance", None)
+        if mine is None:  # not prefetched by the list resolver (e.g. a single meeting)
+            mine = list(root.attendance.filter(user=info.context.request.user)[:1])
+        return mine[0].rsvp if mine else None
 
 
 @strawberry.input

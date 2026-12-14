@@ -124,7 +124,9 @@ class BoardType:
     def members(self, root: Board, info: strawberry.Info) -> list[BoardMembershipType]:
         if not _in_directory(info, [root]):
             return []
-        return [m for m in root.memberships.select_related("user") if m.is_current]
+        prefetched = "memberships" in getattr(root, "_prefetched_objects_cache", {})
+        seats = root.memberships.all() if prefetched else root.memberships.select_related("user")
+        return [m for m in seats if m.is_current]
 
     @strawberry_django.field(description="Whether the viewer holds the chair or secretary seat (manages the board)")
     def can_manage(self, root: Board, info: strawberry.Info) -> bool:

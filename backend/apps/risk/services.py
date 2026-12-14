@@ -28,12 +28,20 @@ NON_CHECKER_ROLES = {Role.OBSERVER}
 
 
 # ----------------------------------------------------------- MC-R7 helper --
+def _holder_ids(*codes) -> set:
+    """Ids of active users holding any of `codes`; memoised per GraphQL query (one query per list screen)."""
+    from apps.core.request_cache import memo
+
+    return memo(("designation_holders", tuple(sorted(str(c) for c in codes))),
+                lambda: set(users_with_designation(*codes).values_list("id", flat=True)))
+
+
 def fallback_checker(user, maker_ids, primary_exists: bool) -> bool:
     """MC-R7: if no primary checker other than the maker exists, the Group Company Secretary
     checks; when every Group Company Secretary is a maker, the Group CEO."""
     if primary_exists or user.id in maker_ids:
         return False
-    if users_with_designation(Designation.GROUP_COMPANY_SECRETARY).exclude(id__in=maker_ids).exists():
+    if _holder_ids(Designation.GROUP_COMPANY_SECRETARY) - set(maker_ids):
         return has_designation(user, Designation.GROUP_COMPANY_SECRETARY)
     return has_designation(user, Designation.GROUP_CEO)
 
@@ -52,7 +60,7 @@ def is_figure_checker(user, fig) -> bool:
         return False
     if has_designation(user, *FIGURE_CHECKERS):
         return True
-    primary = users_with_designation(*FIGURE_CHECKERS).exclude(id__in=makers).exists()
+    primary = bool(_holder_ids(*FIGURE_CHECKERS) - makers)
     return fallback_checker(user, makers, primary)
 
 
@@ -159,7 +167,7 @@ def is_approval_checker(user, obj) -> bool:
     if user.role == Role.COMPANY_SECRETARY and can_manage_board(user, board_id):
         return True
     # MC-R7: no company secretary other than the maker - the Group CEO checks.
-    others = users_with_designation(Designation.GROUP_COMPANY_SECRETARY).exclude(id__in=makers).exists()
+    others = bool(_holder_ids(Designation.GROUP_COMPANY_SECRETARY) - makers)
     return not others and has_designation(user, Designation.GROUP_CEO)
 
 

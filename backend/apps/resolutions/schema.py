@@ -233,7 +233,7 @@ class Query:
         """Open resolutions awaiting my vote."""
         user = get_user(info)
         qs = Resolution.objects.filter(status=Resolution.Status.OPEN, board_id__in=visible_board_ids(user)).exclude(votes__voter=user)
-        return [r for r in qs.select_related("board") if services.is_eligible(r, user)]
+        return services.filter_eligible(qs.select_related("board"), user)
 
 
 @strawberry.type

@@ -1,0 +1,28 @@
+# Additions to detekt's defaults. Keep this short; the defaults are the policy.
+complexity:
+  LongParameterList:
+    functionThreshold: 8          # Composables take many parameters by design
+    ignoreDefaultParameters: true
+  LongMethod:
+    threshold: 80
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ["Composable"]
+
+style:
+  MagicNumber:
+    ignorePropertyDeclaration: true
+    ignoreAnnotated: ["Composable", "Preview"]
+  ForbiddenComment:
+    active: false                 # TODO markers are tracked in docs/DECISIONS.md
+
+potential-bugs:
+  # Logging must go through core.common.Log, which strips everything in release builds.
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - value: "android.util.Log.d"
+      - value: "android.util.Log.v"
+      - value: "android.util.Log.i"
+      - value: "kotlin.io.println"

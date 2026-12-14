@@ -81,7 +81,11 @@ jobs:
       - name: Migrations are complete
         run: python manage.py makemigrations --check --dry-run
 
+      # Includes the performance budgets for the core screens
+      # (apps/core/tests/test_performance.py); PERF_REPORT prints the measurements.
       - name: Test suite
+        env:
+          PERF_REPORT: "1"
         run: python manage.py test
 
       - name: Production deploy checks (placeholder secrets)
@@ -163,6 +167,118 @@ jobs:
         run: pnpm audit --audit-level high
 
   # -------------------------------------------------------------------------
+  # Document 06, "Testing and assurance": WCAG 2.2 AA on core journeys (axe-core)
+  # and page load on an emulated 10 Mbps link, against the seeded app.
+  e2e:
+    name: Accessibility and page-load tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        env:
+          POSTGRES_DB: portal
+          POSTGRES_USER: portal
+          POSTGRES_PASSWORD: ci-only-db-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U portal -d portal"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://portal:ci-only-db-password@localhost:5432/portal
+      REDIS_URL: redis://localhost:6379/0
+      # API on 8100, web on 3100 (synthetic demo data; MFA off for the demo logins).
+      CORS_ALLOWED_ORIGINS: http://127.0.0.1:3100
+      FRONTEND_URL: http://127.0.0.1:3100
+      MFA_REQUIRED: "false"
+      PUBLIC_API_URL: http://127.0.0.1:8100
+      PUBLIC_GRAPHQL_URL: http://127.0.0.1:8100/graphql/
+      GRAPHQL_INTERNAL_URL: http://127.0.0.1:8100/graphql/
+      PUBLIC_STORAGE_URL: http://127.0.0.1:9000
+      E2E_BASE_URL: http://127.0.0.1:3100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.15"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: API from the lock file, migrated and seeded with demo data
+        working-directory: backend
+        run: |
+          uv sync --locked
+          .venv/bin/python manage.py migrate --noinput
+          .venv/bin/python manage.py seed_demo --no-files
+
+      - name: Start the API
+        working-directory: backend
+        run: |
+          nohup .venv/bin/python manage.py runserver 127.0.0.1:8100 --noreload > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8100/health/ && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/api.log"; exit 1
+
+      - name: Web app from the lock file, production build
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          pnpm build
+
+      - name: Start the web app
+        working-directory: frontend
+        run: |
+          nohup pnpm exec next start -p 3100 -H 127.0.0.1 > "$RUNNER_TEMP/web.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:3100/login && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/web.log"; exit 1
+
+      - name: Accessibility (WCAG 2.2 AA, axe-core) on core journeys
+        working-directory: frontend
+        env:
+          E2E_SUITE: a11y
+        run: pnpm test:a11y
+
+      - name: Page load on an emulated 10 Mbps link
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        env:
+          E2E_SUITE: perf
+        run: pnpm test:perf
+
+      - name: Server logs
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/web.log"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: ignore
+
+  # -------------------------------------------------------------------------
   licences:
     name: Licence check
     runs-on: ubuntu-24.04
@@ -202,7 +318,7 @@ jobs:
   # -------------------------------------------------------------------------
   images:
     name: Images (${{ matrix.image }})
-    needs: [backend, frontend, licences]
+    needs: [backend, frontend, e2e, licences]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45

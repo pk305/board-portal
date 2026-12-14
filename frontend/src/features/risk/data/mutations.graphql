@@ -61,3 +61,21 @@ mutation RecordCapitalPosition($data: CapitalInput!) {
     id
   }
 }
+
+mutation UpsertRisk($id: ID, $data: RiskInput!) {
+  upsertRisk(id: $id, data: $data) {
+    id
+  }
+}
+
+mutation UpsertKri($id: ID, $riskId: ID, $data: KriInput!) {
+  upsertKri(id: $id, riskId: $riskId, data: $data) {
+    id
+  }
+}
+
+mutation UpsertPlacement($id: ID, $data: PlacementInput!) {
+  upsertPlacement(id: $id, data: $data) {
+    id
+  }
+}

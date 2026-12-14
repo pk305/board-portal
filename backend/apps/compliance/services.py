@@ -2,6 +2,7 @@
 import calendar
 from datetime import date, timedelta
 
+from django.core.exceptions import EmptyResultSet
 from django.db import IntegrityError, transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
@@ -9,6 +10,7 @@ from django.utils import timezone
 from apps.audit.services import log_event
 from apps.core.errors import PermissionDenied, ValidationFailed
 from apps.core.permissions import Role
+from apps.core.request_cache import memo
 from apps.entities.access import current_memberships, visible_board_ids
 
 from .models import ConflictDeclaration, GiftRegisterEntry, Policy, RegulatoryObligation, TrainingRecord
@@ -46,12 +48,20 @@ def is_checker(user, excluded_ids, eligible: QuerySet) -> bool:
     excluded_ids = {i for i in excluded_ids if i}
     if user.id in excluded_ids:
         return False
-    eligible = eligible.filter(is_active=True).exclude(pk__in=excluded_ids)
-    if eligible.filter(pk=user.pk).exists():
+    # Checker pools are small and the same for many rows of a register, so within one
+    # GraphQL query each pool is read once (apps.core.request_cache), not once per row.
+    active = eligible.filter(is_active=True)
+    try:
+        key = ("checker_pool", str(active.query))
+    except EmptyResultSet:  # the pool is empty by construction
+        key = None
+    pool = (memo(key, lambda: set(active.values_list("pk", flat=True))) if key else set()) - excluded_ids
+    if user.pk in pool:
         return True
-    if eligible.exists():
+    if pool:
         return False
-    return user.pk in {u.pk for u in escalation_contacts(excluded_ids)}
+    return user.pk in memo(("escalation", frozenset(excluded_ids)),
+                           lambda: {u.pk for u in escalation_contacts(excluded_ids)})
 
 
 # ------------------------------------------------------------ obligations --
@@ -191,7 +201,9 @@ def _board_seat_holders(board_id, positions) -> QuerySet:
 
 
 def declarer_chairs_board(c: ConflictDeclaration, board_id) -> bool:
-    return _board_seat_holders(board_id, ("CHAIR",)).filter(user_id=c.user_id).exists()
+    chairs = memo(("board_chairs", str(board_id)),
+                  lambda: set(_board_seat_holders(board_id, ("CHAIR",)).values_list("user_id", flat=True)))
+    return c.user_id in chairs
 
 
 def conflict_checkers(c: ConflictDeclaration) -> QuerySet:
@@ -289,8 +301,10 @@ def is_training_checker(user, t: TrainingRecord) -> bool:
         return False
     if user.role == Role.COMPANY_SECRETARY or has_designation(user, Designation.GROUP_COMPANY_SECRETARY):
         return True
-    others = (User.objects.filter(is_active=True, role=Role.COMPANY_SECRETARY).exclude(id=t.user_id).exists()
-              or users_with_designation(Designation.GROUP_COMPANY_SECRETARY).exclude(id=t.user_id).exists())
+    secretaries = memo(("training_checkers",), lambda: set(
+        User.objects.filter(is_active=True, role=Role.COMPANY_SECRETARY).values_list("pk", flat=True))
+        | set(users_with_designation(Designation.GROUP_COMPANY_SECRETARY).values_list("pk", flat=True)))
+    others = bool(secretaries - {t.user_id})
     return not others and has_designation(user, Designation.GROUP_CEO)
 
 

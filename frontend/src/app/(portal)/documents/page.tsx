@@ -1,9 +1,8 @@
 "use client";
 
 import { useMutation, useQuery } from "@apollo/client/react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useState } from "react";
+import { use, useMemo, useState } from "react";
 
 import { DocumentViewer } from "@/components/DocumentViewer";
 import { EmptyState, ErrorNote, PageHeader, SectionCard, Spinner, StatusBadge } from "@/components/common";
@@ -17,9 +16,16 @@ import {
   RequestLegalHoldRemovalDocument,
   SubmitDocumentDisposalDocument,
 } from "@/features/documents/data/__generated__/mutations.generated";
-import { DocumentsDocument, DocumentsDueForDisposalDocument } from "@/features/documents/data/__generated__/queries.generated";
+import { AwaitingLegal } from "@/features/documents/components/AwaitingLegal";
+import { DocumentDetailsSheet } from "@/features/documents/components/DocumentDetailsSheet";
+import { GROUP_LIBRARY, NewFolderDialog } from "@/features/documents/components/NewFolderDialog";
+import {
+  DocumentsDocument,
+  DocumentsDueForDisposalDocument,
+  LibraryFoldersDocument,
+} from "@/features/documents/data/__generated__/queries.generated";
 import { useHashScroll } from "@/hooks/use-hash-scroll";
-import { fmtDateShort, fmtDateTime, humanize } from "@/lib/format";
+import { fmtDateShort, humanize } from "@/lib/format";
 import { Icon } from "@/components/icons/Icon";
 
 const TYPES = ["", "BOARD_PACK", "BOARD_PAPER", "MINUTES", "CHARTER", "POLICY", "FINANCIAL_STATEMENT", "ACTUARIAL_REPORT",
@@ -31,17 +37,7 @@ const typeLabel = (t: string) => TYPE_LABELS[t] ?? humanize(t);
 
 /** Radix Select items cannot use "" — this sentinel stands in for "All document types" (docType ""). */
 const ALL_TYPES = "__all";
-
-/** MC6 / MC7: a request awaiting Group Legal, linking to the approval request (MC-R2 "Awaiting approval"). */
-function AwaitingLegal({ approval }: { approval: { id: string; makerName: string; submittedAt: string } }) {
-  return (
-    <Link href={`/approvals/${approval.id}`} className="inline-flex items-center gap-1 text-xs hover:underline"
-      title={`Submitted by ${approval.makerName}, ${fmtDateTime(approval.submittedAt)}`}>
-      <Icon name="pending_actions" className="h-4 w-4 text-muted-foreground" />
-      <StatusBadge value="PENDING" label="Awaiting Group Legal approval" />
-    </Link>
-  );
-}
+const ALL_FOLDERS = "__all";
 
 type RecordAction = { kind: "dispose" | "unhold"; id: string; title: string };
 
@@ -54,9 +50,23 @@ export default function DocumentsPage({ searchParams }: { searchParams: Promise<
   const docType = use(searchParams).type ?? "";
   const setDocType = (t: string) => router.replace(t ? `/documents?type=${t}` : "/documents", { scroll: false });
   const [viewing, setViewing] = useState<{ id: string; versionId?: string | null; title: string; allowDownload: boolean } | null>(null);
+  const [folderId, setFolderId] = useState("");
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [newFolder, setNewFolder] = useState(false);
   const { data, loading, error, refetch } = useQuery(DocumentsDocument, {
-    variables: { search: search || null, docType: docType || null },
+    variables: { search: search || null, docType: docType || null, folderId: folderId || null },
   });
+  const lib = useQuery(LibraryFoldersDocument);
+  const folders = useMemo(() => (lib.data?.folders ?? []).flatMap((f) => [
+    { id: f.id, label: `${f.boardName ?? "Group library"} / ${f.name}` },
+    ...f.children.map((c) => ({ id: c.id, label: `${f.boardName ?? "Group library"} / ${f.name} / ${c.name}` })),
+  ]), [lib.data]);
+  // Libraries the server says the viewer may add folders to (board chair/secretary; group library for company secretaries).
+  const libraries = useMemo(() => [
+    ...(lib.data?.canManageGroupLibrary ? [{ id: GROUP_LIBRARY, name: "Group library" }] : []),
+    ...(lib.data?.entities ?? []).flatMap((e) => e.boards.filter((b) => b.canManage).map((b) => ({ id: b.id, name: b.name }))),
+  ], [lib.data]);
+  const details = data?.documents.find((d) => d.id === detailsId) ?? null;
   // M04-R9: only company secretaries get rows back; for everyone else the section stays hidden.
   const due = useQuery(DocumentsDueForDisposalDocument);
   useHashScroll(!!data && !!due.data);
@@ -71,7 +81,8 @@ export default function DocumentsPage({ searchParams }: { searchParams: Promise<
 
   return (
     <>
-      <PageHeader kicker="Library" title="Documents & resource centre">
+      <PageHeader kicker="Library" title="Documents & resource centre"
+        actions={libraries.length > 0 && <Button variant="outline" onClick={() => setNewFolder(true)}>New folder</Button>}>
         Charters, policies, financials, actuarial and risk reports, placement contracts and signed minutes.
       </PageHeader>
       <div className="mb-4 flex flex-wrap gap-3">
@@ -85,6 +96,15 @@ export default function DocumentsPage({ searchParams }: { searchParams: Promise<
             {TYPES.map((t) => <SelectItem key={t || ALL_TYPES} value={t || ALL_TYPES}>{t ? typeLabel(t) : "All document types"}</SelectItem>)}
           </SelectContent>
         </Select>
+        {folders.length > 0 && (
+          <Select value={folderId || ALL_FOLDERS} onValueChange={(v) => setFolderId(v === ALL_FOLDERS ? "" : v)}>
+            <SelectTrigger className="w-72" aria-label="Folder"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_FOLDERS}>All folders</SelectItem>
+              {folders.map((f) => <SelectItem key={f.id} value={f.id}>{f.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
       </div>
       <ErrorNote error={error} />
       {loading && !data ? <Spinner /> : data?.documents.length ? (
@@ -111,7 +131,11 @@ export default function DocumentsPage({ searchParams }: { searchParams: Promise<
                 <TableCell className="num">v{d.currentVersion?.versionNumber ?? "—"}</TableCell>
                 <TableCell>{fmtDateShort(d.updatedAt)}</TableCell>
                 <TableCell className="text-xs">{d.legalHold ? <StatusBadge value="RESTRICTED" label="Legal hold" /> : d.retentionUntil ? `until ${fmtDateShort(d.retentionUntil)}` : "Permanent"}</TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right whitespace-nowrap">
+                  <Button size="sm" variant="ghost" onClick={() => setDetailsId(d.id)}
+                    aria-label={`Details for ${d.title}: versions${d.canViewReadReceipts ? ", read receipts" : ""} and records controls`}>
+                    Details
+                  </Button>
                   {d.canManageRecord && (d.legalHoldRemovalApproval ? <AwaitingLegal approval={d.legalHoldRemovalApproval} /> : d.legalHold ? (
                     <Button size="sm" variant="ghost" onClick={() => openAction({ kind: "unhold", id: d.id, title: d.title })}>Request hold removal</Button>
                   ) : (
@@ -127,6 +151,7 @@ export default function DocumentsPage({ searchParams }: { searchParams: Promise<
         </Table>
       ) : <EmptyState>No documents match.</EmptyState>}
       <ErrorNote error={holdState.error} />
+      <ErrorNote error={lib.error} />
 
       {dueRows.length > 0 && (
         <SectionCard id="disposal" title="Records due for disposal" className="mt-6"
@@ -173,6 +198,14 @@ export default function DocumentsPage({ searchParams }: { searchParams: Promise<
             ? submitDisposal({ variables: { id: action.id, reason } })
             : requestRemoval({ variables: { id: action.id, reason } }))}
         />
+      )}
+      {details && (
+        <DocumentDetailsSheet doc={details} onClose={() => setDetailsId(null)} onChanged={() => { void refetch(); void due.refetch(); }}
+          onView={(versionId, label) => setViewing({ id: details.id, versionId, title: `${details.title} (${label})`, allowDownload: details.canDownload })} />
+      )}
+      {newFolder && (
+        <NewFolderDialog libraries={libraries} onClose={() => setNewFolder(false)}
+          onDone={() => { setNewFolder(false); void lib.refetch(); }} />
       )}
       {viewing && <DocumentViewer documentId={viewing.id} versionId={viewing.versionId} title={viewing.title} allowDownload={viewing.allowDownload} onClose={() => setViewing(null)} />}
     </>

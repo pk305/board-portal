@@ -119,6 +119,8 @@ export type AgendaItemType = {
 /** Director's notes on a paper. Private by default. */
 export type AnnotationType = {
   __typename?: 'AnnotationType';
+  /** Only the author may delete a note. */
+  canDelete: Scalars['Boolean']['output'];
   createdAt: Scalars['DateTime']['output'];
   highlightedText: Scalars['String']['output'];
   id: Scalars['UUID']['output'];
@@ -563,11 +565,17 @@ export type DocumentType = {
   author?: Maybe<UserType>;
   boardId?: Maybe<Scalars['ID']['output']>;
   boardName?: Maybe<Scalars['String']['output']>;
+  /** May the viewer upload a new version of this document. */
+  canAddVersion: Scalars['Boolean']['output'];
+  /** M04-R7: may the viewer archive this record (manager, not under legal hold). */
+  canArchive: Scalars['Boolean']['output'];
   canDownload: Scalars['Boolean']['output'];
   /** Records controls (archive, place a legal hold, request its removal). */
   canManageRecord: Scalars['Boolean']['output'];
   /** MC6 maker: may the viewer put this record forward for disposal. */
   canSubmitDisposal: Scalars['Boolean']['output'];
+  /** M04: read receipts and access log (board chair/secretary; auditors). */
+  canViewReadReceipts: Scalars['Boolean']['output'];
   classification: DocumentsDocumentClassificationEnum;
   createdAt: Scalars['DateTime']['output'];
   currentVersion?: Maybe<DocumentVersionType>;
@@ -576,6 +584,7 @@ export type DocumentType = {
   disposalApproval?: Maybe<PendingApproval>;
   disposalApprovedAt?: Maybe<Scalars['DateTime']['output']>;
   docType: DocumentsDocumentDocTypeEnum;
+  folderId?: Maybe<Scalars['ID']['output']>;
   id: Scalars['UUID']['output'];
   legalHold: Scalars['Boolean']['output'];
   /** MC7 request awaiting Group Legal, shown to the record's managers. */
@@ -834,6 +843,9 @@ export type FitAndProperType = {
 /** Resource library folders (charters, policies, induction pack, regulatory...). */
 export type FolderType = {
   __typename?: 'FolderType';
+  /** Empty = visible to every portal user */
+  boardId?: Maybe<Scalars['ID']['output']>;
+  boardName?: Maybe<Scalars['String']['output']>;
   children: Array<FolderType>;
   classification: DocumentsFolderClassificationEnum;
   id: Scalars['UUID']['output'];
@@ -873,7 +885,15 @@ export type HeatmapCell = {
   likelihood: Scalars['Int']['output'];
 };
 
-/** KriReading(id, recorded_by, recorded_at, confirmed_by, confirmed_at, rejected_by, rejected_at, rejection_reason, kri, period_end, value, commentary) */
+export type KriInput = {
+  amberThreshold: Scalars['Decimal']['input'];
+  direction?: Scalars['String']['input'];
+  name: Scalars['String']['input'];
+  redThreshold: Scalars['Decimal']['input'];
+  unit?: Scalars['String']['input'];
+};
+
+/** KriReading(id, recorded_by, recorded_at, confirmed_by, confirmed_at, rejected_by, rejected_at, rejection_reason, kri, period_end, value, commentary, rag) */
 export type KriReadingType = {
   __typename?: 'KriReadingType';
   canConfirm: Scalars['Boolean']['output'];
@@ -1268,6 +1288,7 @@ export type Mutation = {
   updateSystemSettings: SystemSettingsType;
   updateTraining: TrainingRecordType;
   upsertAgendaItem: AgendaItemType;
+  upsertKri: KriType;
   upsertPlacement: ReinsurancePlacementType;
   upsertRisk: RiskType;
   verifyMfa: AuthPayload;
@@ -1290,7 +1311,7 @@ export type MutationAddAnnotationArgs = {
 
 
 export type MutationAddDocumentVersionArgs = {
-  changeNote?: Scalars['String']['input'];
+  changeNote: Scalars['String']['input'];
   documentId: Scalars['ID']['input'];
   file: FileInput;
 };
@@ -1801,6 +1822,13 @@ export type MutationUpsertAgendaItemArgs = {
 };
 
 
+export type MutationUpsertKriArgs = {
+  data: KriInput;
+  id?: InputMaybe<Scalars['ID']['input']>;
+  riskId?: InputMaybe<Scalars['ID']['input']>;
+};
+
+
 export type MutationUpsertPlacementArgs = {
   data: PlacementInput;
   id?: InputMaybe<Scalars['ID']['input']>;
@@ -1928,6 +1956,8 @@ export type PlacementInput = {
   placementType: Scalars['String']['input'];
   premium?: InputMaybe<Scalars['Decimal']['input']>;
   retention?: InputMaybe<Scalars['Decimal']['input']>;
+  /** PROPOSED, BOUND or EXPIRED; BOARD_APPROVED is set only through MC14. Omitted keeps the current status */
+  status?: InputMaybe<Scalars['String']['input']>;
 };
 
 /**
@@ -1978,6 +2008,8 @@ export type Query = {
   auditChainStatus: AuditChainStatus;
   auditLogs: AuditLogPage;
   board: BoardType;
+  /** May the viewer create folders and upload to the group-wide library. */
+  canManageGroupLibrary: Scalars['Boolean']['output'];
   capitalPositions: Array<CapitalPositionType>;
   complianceSummary: ComplianceSummary;
   conflictDeclarations: Array<ConflictDeclarationType>;
@@ -2015,6 +2047,8 @@ export type Query = {
   resolution: ResolutionType;
   resolutions: Array<ResolutionType>;
   riskHeatmap: Array<HeatmapCell>;
+  /** People who may own a risk, for the risk maintainers' owner picker */
+  riskOwnerOptions: Array<UserType>;
   risks: Array<RiskType>;
   systemSettings: SystemSettingsType;
   trainingRecords: Array<TrainingRecordType>;
@@ -2226,6 +2260,8 @@ export type ReadStatus = {
   __typename?: 'ReadStatus';
   lastOpenedAt?: Maybe<Scalars['String']['output']>;
   opened: Scalars['Boolean']['output'];
+  position: Scalars['String']['output'];
+  timesOpened: Scalars['Int']['output'];
   user: UserType;
 };
 
@@ -2433,6 +2469,8 @@ export type RiskInput = {
   ownerId?: InputMaybe<Scalars['ID']['input']>;
   residualImpact?: Scalars['Int']['input'];
   residualLikelihood?: Scalars['Int']['input'];
+  /** OPEN, MONITORING or CLOSED; omitted keeps the current status (OPEN when new) */
+  status?: InputMaybe<Scalars['String']['input']>;
   title: Scalars['String']['input'];
   treatment?: Scalars['String']['input'];
 };

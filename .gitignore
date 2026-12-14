@@ -14,3 +14,6 @@ frontend/tsconfig.tsbuildinfo
 frontend/next-env.d.ts
 
 .DS_Store
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/

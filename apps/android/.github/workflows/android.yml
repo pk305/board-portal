@@ -1,0 +1,103 @@
+# Android CI (document 05 pipeline, applied to the mobile client).
+# Move to the repository's .github/workflows/ when this folder lands at mobile/android/.
+#
+# Pull requests: wrapper check, schema drift, lint, detekt, unit tests, debug build.
+# main and v* tags: also a signed release bundle, SBOM and dependency audit.
+# Every action is pinned to a full commit SHA (ISO/IEC 27001 A.8.30). Replace each
+# PIN_SHA below with the SHA of the tag named in the comment before first use.
+
+name: android
+
+on:
+  pull_request:
+    paths: ["mobile/android/**", "backend/schema.graphql"]
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: mobile/android
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@PIN_SHA # v5
+      - uses: actions/setup-java@PIN_SHA # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/wrapper-validation@PIN_SHA # v5
+      - uses: gradle/actions/setup-gradle@PIN_SHA # v5
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: GraphQL schema matches the API
+        run: diff -u ../../backend/schema.graphql core/network/src/main/graphql/schema.graphqls
+
+      - name: Lint, detekt and unit tests
+        run: ./gradlew --no-daemon detekt lintDebug testDebugUnitTest
+
+      - name: Debug build
+        run: ./gradlew --no-daemon :app:assembleDevDebug
+
+      - uses: actions/upload-artifact@PIN_SHA # v4
+        if: always()
+        with:
+          name: reports
+          path: mobile/android/**/build/reports/
+
+  release:
+    if: github.event_name == 'push'
+    needs: checks
+    runs-on: ubuntu-24.04
+    environment: android-release        # signing secrets live only in this protected environment
+    permissions:
+      contents: read
+      id-token: write                   # keyless SBOM signing
+    steps:
+      - uses: actions/checkout@PIN_SHA # v5
+      - uses: actions/setup-java@PIN_SHA # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@PIN_SHA # v5
+
+      - name: Release bundle (R8 minified, signed with the upload key)
+        env:
+          SIGNING_STORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          echo "$SIGNING_STORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          SIGNING_STORE_FILE="$RUNNER_TEMP/upload.jks" ./gradlew --no-daemon :app:bundleProdRelease
+          rm -f "$RUNNER_TEMP/upload.jks"
+
+      - name: Dependency SBOM (CycloneDX via Syft)
+        uses: anchore/sbom-action@PIN_SHA # v0
+        with:
+          path: mobile/android
+          format: cyclonedx-json
+          output-file: android-sbom.cdx.json
+
+      - name: Scan dependencies (critical findings fail)
+        uses: aquasecurity/trivy-action@PIN_SHA # 0.x
+        with:
+          scan-type: fs
+          scan-ref: mobile/android
+          severity: CRITICAL
+          exit-code: "1"
+
+      - uses: actions/upload-artifact@PIN_SHA # v4
+        with:
+          name: release
+          path: |
+            mobile/android/app/build/outputs/bundle/prodRelease/*.aab
+            mobile/android/app/build/outputs/mapping/prodRelease/mapping.txt
+            android-sbom.cdx.json

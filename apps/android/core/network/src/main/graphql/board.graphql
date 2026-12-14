@@ -1,0 +1,106 @@
+# Home, meetings, papers and votes. Each operation asks only for the fields its screen
+# shows (data minimisation, DPA 2019 s.25; ISO/IEC 27001 A.8.10). Names are unique across
+# the module because Apollo generates one class per operation.
+
+fragment MeetingRow on MeetingType {
+  id
+  title
+  startsAt
+  location
+  status
+  myRsvp
+  packPublishedAt
+  board { id name }
+}
+
+fragment ResolutionRow on ResolutionType {
+  id
+  reference
+  title
+  boardName
+  closesAt
+}
+
+query Home {
+  dashboardStats {
+    upcomingMeetings
+    pendingVotes
+    openActionItems
+    overdueActionItems
+    unreadPapers
+    pendingAttestations
+    unreadNotifications
+  }
+  meetings(upcoming: true) { ...MeetingRow }
+  pendingVotes { ...ResolutionRow }
+  myActionItems { id title dueDate status }
+}
+
+query MeetingList($upcoming: Boolean) {
+  meetings(upcoming: $upcoming) { ...MeetingRow }
+}
+
+query MeetingDetail($id: ID!) {
+  meeting(id: $id) {
+    ...MeetingRow
+    endsAt
+    quorumConfirmed
+    board { id name quorumPercent }
+    agenda {
+      id
+      number
+      title
+      itemType
+      isConfidential
+      presenter { id fullName }
+      documents {
+        id
+        title
+        readByMe
+        canDownload
+        currentVersion { id fileName }
+      }
+    }
+  }
+}
+
+mutation Rsvp($meetingId: ID!, $response: String!, $mode: String!, $note: String!) {
+  rsvp(meetingId: $meetingId, response: $response, mode: $mode, apologyNote: $note) {
+    id
+    rsvp
+    mode
+  }
+}
+
+# Issues a two-minute, per-user watermarked link; the API records the access (read receipt
+# and paper access log, M04). Never cached: see ApolloModule (fetch policy NetworkOnly).
+mutation PaperLink($documentId: ID!) {
+  documentLink(documentId: $documentId, download: false) {
+    url
+    expiresInSeconds
+    watermarked
+  }
+}
+
+query ResolutionDetail($id: ID!) {
+  resolution(id: $id) {
+    ...ResolutionRow
+    body
+    method
+    status
+    secretBallot
+    canVote
+    myVote { choice castAt receiptHash }
+    tally { eligible votesFor against abstain }
+    supportingDocuments { id }
+  }
+}
+
+mutation CastVote($resolutionId: ID!, $choice: String!, $comment: String!) {
+  castVote(resolutionId: $resolutionId, choice: $choice, comment: $comment) {
+    id
+    choice
+    castAt
+    receiptHash
+  }
+}

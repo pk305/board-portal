@@ -34,11 +34,13 @@ function NotificationBell() {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative hover:bg-panel" aria-label="Notifications">
+        <Button variant="ghost" size="icon" className="relative hover:bg-panel">
+          {/* Name comes from the content, so it includes the visible count (WCAG 2.5.3). */}
+          <span className="sr-only">Notifications</span>
           <Icon name="notifications" className="h-5 w-5" />
           {count > 0 && (
             <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">
-              {count}
+              {count}<span className="sr-only"> unread</span>
             </span>
           )}
         </Button>
@@ -108,6 +110,11 @@ function PrivacyNoticePrompt() {
 export function PortalShell({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
+      {/* WCAG 2.4.1: first tab stop skips the sidebar and header. */}
+      <a href="#content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:shadow-md focus:ring-2 focus:ring-ring">
+        Skip to main content
+      </a>
       <AppSidebar />
       <SidebarInset className="min-w-0 bg-page">
         <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-background/90 px-4 backdrop-blur">
@@ -118,7 +125,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             <NotificationBell />
           </div>
         </header>
-        <main id="content" className="w-full flex-1 px-4 py-6 md:px-6">{children}</main>
+        <main id="content" tabIndex={-1} className="w-full flex-1 px-4 py-6 outline-none md:px-6">{children}</main>
         <PrivacyNoticePrompt />
       </SidebarInset>
     </SidebarProvider>

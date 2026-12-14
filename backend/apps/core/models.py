@@ -131,5 +131,9 @@ class ListOption(models.Model):
 
     @classmethod
     def label_for(cls, list_name: str, code: str) -> str:
-        opt = cls.objects.filter(list_name=list_name, code=code).first()
-        return opt.label if opt else code.replace("_", " ").capitalize()
+        from apps.core.request_cache import memo
+
+        # One query per list per GraphQL query, not one per row.
+        labels = memo(("list_labels", list_name),
+                      lambda: dict(cls.objects.filter(list_name=list_name).values_list("code", "label")))
+        return labels.get(code) or code.replace("_", " ").capitalize()

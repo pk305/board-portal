@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import strawberry
 import strawberry_django
-from django.db.models import Q, Sum
+from django.db.models import Exists, OuterRef, Q, Sum
 from django.utils import timezone
 from strawberry import auto
 from strawberry.types import Info
@@ -12,6 +12,7 @@ from apps.accounts.types import UserType
 from apps.audit.services import log_event
 from apps.core.errors import PermissionDenied, ValidationFailed
 from apps.core.permissions import IsAdmin, IsAuthenticated, Role, get_user
+from apps.core.request_cache import memo
 from apps.core.types import check_choice
 from apps.entities.types import EntityType
 
@@ -120,7 +121,10 @@ class PolicyType:
 
     @strawberry_django.field
     def attested_by_me(self, root: Policy, info: Info) -> bool:
-        return root.attestations.filter(user=info.context.request.user, policy_version=root.version).exists()
+        user = info.context.request.user
+        mine = memo(("my_attestations", user.pk),
+                    lambda: set(PolicyAttestation.objects.filter(user=user).values_list("policy_id", "policy_version")))
+        return (root.pk, root.version) in mine
 
     @strawberry_django.field(only=["document_id"])
     def document_id(self, root: Policy) -> strawberry.ID | None:
@@ -403,7 +407,8 @@ class Query:
         today = timezone.localdate()
         ob = services.visible_obligations(user).exclude(status__in=RegulatoryObligation.CLOSED_STATUSES)
         attest_needed = Policy.objects.filter(status=Policy.Status.APPROVED, requires_attestation=True)
-        pending = sum(1 for p in attest_needed if not p.attestations.filter(user=user, policy_version=p.version).exists())
+        pending = attest_needed.exclude(Exists(PolicyAttestation.objects.filter(
+            policy=OuterRef("pk"), user=user, policy_version=OuterRef("version")))).count()
         hours = TrainingRecord.objects.filter(user=user, completed_on__year=today.year).aggregate(h=Sum("hours"))["h"]
         return ComplianceSummary(
             obligations_due_30_days=ob.filter(due_date__range=(today, today + timedelta(days=30))).count(),

@@ -1,5 +1,5 @@
-query Documents($boardId: ID, $meetingId: ID, $docType: String, $search: String) {
-  documents(boardId: $boardId, meetingId: $meetingId, docType: $docType, search: $search) {
+query Documents($boardId: ID, $meetingId: ID, $folderId: ID, $docType: String, $search: String) {
+  documents(boardId: $boardId, meetingId: $meetingId, folderId: $folderId, docType: $docType, search: $search) {
     id
     title
     docType
@@ -11,6 +11,10 @@ query Documents($boardId: ID, $meetingId: ID, $docType: String, $search: String)
     retentionUntil
     legalHold
     canManageRecord
+    canArchive
+    canAddVersion
+    canViewReadReceipts
+    boardName
     legalHoldRemovalApproval {
       ...PendingRecordApproval
     }
@@ -34,6 +38,7 @@ query Annotations($versionId: ID!) {
     page
     note
     sharedWithBoard
+    canDelete
     createdAt
     user {
       id
@@ -54,6 +59,69 @@ query DocumentsDueForDisposal {
     canSubmitDisposal
     disposalApproval {
       ...PendingRecordApproval
+    }
+  }
+}
+
+# Version history, shown in the document details panel (M04: version history with a change note).
+query DocumentVersions($id: ID!) {
+  document(id: $id) {
+    id
+    versions {
+      id
+      versionNumber
+      fileName
+      mimeType
+      sizeBytes
+      sha256
+      changeNote
+      createdAt
+      createdBy {
+        id
+        fullName
+      }
+    }
+  }
+}
+
+# Read receipts and access log: board chair and secretary; auditors read-only (M04).
+query DocumentReadReceipts($id: ID!) {
+  documentReadStatus(documentId: $id) {
+    position
+    opened
+    lastOpenedAt
+    timesOpened
+    user {
+      id
+      fullName
+    }
+  }
+  documentAccessLog(documentId: $id) {
+    id
+    action
+    at
+    user {
+      id
+      fullName
+    }
+  }
+}
+
+# Resource library folders and the libraries the viewer may add folders to.
+query LibraryFolders {
+  folders {
+    ...LibraryFolder
+    children {
+      ...LibraryFolder
+    }
+  }
+  canManageGroupLibrary
+  entities {
+    id
+    boards {
+      id
+      name
+      canManage
     }
   }
 }

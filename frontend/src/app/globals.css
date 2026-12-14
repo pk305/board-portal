@@ -33,10 +33,12 @@
   --zebra: var(--gray-2);  /* Row hover, unread items */
   --page: #f4f5f7;         /* Portal page background behind panels: soft neutral grey */
 
-  /* Status tones (StatusBadge) - Radix "soft" style: step 3 fill, step 11 text */
-  --ok: #218358;
+  /* Status tones (StatusBadge) - Radix "soft" style: step 3 fill, text a shade
+     darker than step 11 so 12px badge text meets WCAG 1.4.3 (4.5:1) on the fill:
+     ok 4.99:1, warn 5.04:1, crit 4.70:1. */
+  --ok: #1d7650;
   --ok-bg: #e6f6eb;
-  --warn: #ab6400;
+  --warn: #9a5a00;
   --warn-bg: #fff7c2;
   --crit: #ca244d;
   --crit-bg: #feeaed;

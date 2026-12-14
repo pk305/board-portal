@@ -20,6 +20,7 @@ from apps.audit.schema import Query as AuditQuery
 from apps.compliance.schema import Mutation as ComplianceMutation
 from apps.compliance.schema import Query as ComplianceQuery
 from apps.core.errors import PortalError
+from apps.core.request_cache import ReadOnlyRequestCache
 from apps.core.schema import Mutation as CoreMutation
 from apps.core.schema import Query as CoreQuery
 from apps.dashboard import Query as DashboardQuery
@@ -67,6 +68,7 @@ extensions = [
     MaxTokensLimiter(max_token_count=settings.GRAPHQL_MAX_TOKENS),
     MaxAliasesLimiter(max_alias_count=15),
     AuditMutationsExtension,
+    ReadOnlyRequestCache,  # per-request permission memo for queries (no N+1 on lists)
 ]
 if not settings.DEBUG:
     extensions.append(MaskErrors(should_mask_error=_should_mask))

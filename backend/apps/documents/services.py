@@ -17,7 +17,45 @@ def can_manage_record(user, doc) -> bool:
         return False
     if doc.board_id:
         return can_manage_board(user, doc.board_id)
-    return user.role in Role.ADMINS
+    return can_manage_group_library(user)
+
+
+def can_manage_group_library(user) -> bool:
+    """Group-wide library (no board): company secretaries and administrators."""
+    return bool(getattr(user, "is_authenticated", False) and user.is_active and user.role in Role.ADMINS)
+
+
+def can_upload(user, board_id, agenda_item=None) -> bool:
+    """Board chair/secretary upload anywhere on their board; executives only to items they present (M04 roles)."""
+    if not getattr(user, "is_authenticated", False) or not user.is_active:
+        return False
+    if board_id is None:
+        return can_manage_group_library(user)
+    if can_manage_board(user, board_id):
+        return True
+    return user.role == Role.EXECUTIVE and agenda_item is not None and agenda_item.presenter_id == user.id
+
+
+def can_add_version(user, doc) -> bool:
+    # Decision 14 Dec 2026: a record under legal hold is frozen; no new versions until Group Legal lifts it (MC7).
+    if doc.legal_hold:
+        return False
+    # The agenda item is only needed for the presenter rule; don't load it per paper otherwise.
+    if doc.board_id and doc.agenda_item_id and getattr(user, "role", None) == Role.EXECUTIVE:
+        return can_upload(user, doc.board_id, doc.agenda_item)
+    return can_upload(user, doc.board_id)
+
+
+def can_view_read_receipts(user, doc) -> bool:
+    """M04: read receipts and the access log go to the board's chair and secretary; auditors read them."""
+    if not getattr(user, "is_authenticated", False) or not user.is_active or not doc.board_id:
+        return False
+    return user.role == Role.AUDITOR or can_manage_board(user, doc.board_id)
+
+
+def can_archive(user, doc) -> bool:
+    """M04-R7: archive, never delete; a record under legal hold cannot be archived."""
+    return not doc.legal_hold and can_manage_record(user, doc)
 
 
 def secretary_board_ids(user):
@@ -30,7 +68,11 @@ def can_submit_disposal(user, doc) -> bool:
     if not getattr(user, "is_authenticated", False) or not user.is_active:
         return False
     if doc.board_id:
-        return current_memberships(user).filter(board_id=doc.board_id, position="SECRETARY").exists()
+        from apps.core.request_cache import memo
+
+        seats = memo(("secretary_boards", user.pk),
+                     lambda: {str(b) for b in secretary_board_ids(user).values_list("board_id", flat=True)})
+        return str(doc.board_id) in seats
     return user.role == Role.COMPANY_SECRETARY
 
 

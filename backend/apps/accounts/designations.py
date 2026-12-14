@@ -18,9 +18,10 @@ def has_designation(user, *codes) -> bool:
     """True if `user` is active and currently holds any of `codes`."""
     if user is None or not getattr(user, "is_authenticated", False) or not user.is_active or not codes:
         return False
-    from .models import UserDesignation
+    from apps.core.request_cache import memo
 
-    return UserDesignation.objects.filter(user=user, code__in=_codes(codes), ended_at__isnull=True).exists()
+    held = memo(("designations", user.pk), lambda: set(current_designations(user)))
+    return not held.isdisjoint(_codes(codes))
 
 
 def users_with_designation(*codes):

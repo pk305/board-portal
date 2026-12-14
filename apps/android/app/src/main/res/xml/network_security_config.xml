@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Transport policy (ISO/IEC 27001 A.8.20, A.8.24; MASVS-NETWORK-1, -2).
+  Cleartext is refused everywhere. Only the system's trust store is used, so a CA a user or
+  an MDM profile installs cannot intercept traffic. Certificate pinning for the API host is
+  done in OkHttp (core:network ApolloModule) from per-flavour pins; it is not repeated here
+  so that there is one list to rotate.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

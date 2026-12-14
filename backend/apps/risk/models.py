@@ -164,8 +164,19 @@ class KriReading(ConfirmableFigure):
     period_end = models.DateField()
     value = models.DecimalField(max_digits=14, decimal_places=2)
     commentary = models.TextField(blank=True)
+    # Decision 14 Dec 2026: rated against the thresholds in force when recorded; later threshold edits don't re-rate history.
+    rag = models.CharField(max_length=5, blank=True)
 
     FIGURE_FIELDS = ("value", "commentary")
+
+    def restart_check(self, recorder) -> None:
+        super().restart_check(recorder)
+        self.rag = self.kri.rag(self.value)
+
+    def save(self, *args, **kwargs):
+        if not self.rag:
+            self.rag = self.kri.rag(self.value)
+        super().save(*args, **kwargs)
 
     class Meta:
         ordering = ["-period_end"]

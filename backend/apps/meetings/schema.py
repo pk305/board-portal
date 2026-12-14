@@ -1,7 +1,7 @@
 
 import strawberry
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.utils import timezone
 from strawberry.types import Info
 
@@ -78,7 +78,9 @@ class Query:
             qs = qs.filter(ends_at__gte=now).order_by("starts_at")
         elif upcoming is False:
             qs = qs.filter(ends_at__lt=now)
-        return list(qs[:200])
+        # The user's own RSVP on every row, in one query (MeetingType.my_rsvp).
+        mine = Prefetch("attendance", queryset=Attendance.objects.filter(user=user), to_attr="_my_attendance")
+        return list(qs.prefetch_related(mine)[:200])
 
     @strawberry.field(permission_classes=[IsAuthenticated])
     def meeting(self, info: Info, id: strawberry.ID) -> MeetingType:
