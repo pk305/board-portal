@@ -110,7 +110,7 @@ Roles; seat-based board access; classifications; soft delete; password, lockout,
 - Audit (M10): sensitive values masked; chain writes serialised and protected by a database trigger against update and delete; nightly check result stored, re-check on demand; filters by object and date range.
 - Notifications (M11): email can be switched off; email subjects and bodies carry no board content (S4); SMS and digest options removed.
 
-**Still open from section 2:** watermarking of non-PDF papers (Q9); CSP `'unsafe-inline'`; production default secrets for object storage; disposal-list and evidence-picker screens; evaluation cycles do not close themselves at the closing date. (Minutes drafted by the chair: resolved in phase 5, routed to the Group Company Secretary.)
+**Still open from section 2:** watermarking of non-PDF papers (Q9); CSP `'unsafe-inline'`; production default secrets for object storage; disposal-list and evidence-picker screens; evaluation auto-close resolved in phase 6. (Minutes drafted by the chair: resolved in phase 5, routed to the Group Company Secretary.)
 
 **Done on 12 December 2026: platform and stack (section 2, documents 04–06)**
 - Python is installed with uv from `backend/uv.lock` (exact versions and checksums); `requirements.txt` removed. Web installs with pnpm from its lock file, pnpm itself pinned in `package.json`.
@@ -146,4 +146,6 @@ Roles; seat-based board access; classifications; soft delete; password, lockout,
 
 - Compliance: "Add obligation" form (administrators; entity and owner checked on the server); evidence picker when marking a filing submitted; fit-and-proper register with record and update (new mutations, administrators only, audited; notes shown only to administrators and the person). Training already had its screen.
 
-**Still to do in phase 6:** evaluation cycles and results, risk/KRI maintenance, read receipts, versions, archive and legal hold, disposal list; accessibility and performance tests.
+- Evaluations: chairs and secretaries create and edit draft cycles (board, kind, anonymity, closing date, questions), open and close them, and read results once closed (refused below three responses when anonymous). Closed open item from phase 3: an open cycle now closes itself at its closing date (job every 15 minutes, audited, chair and secretary told results are ready).
+
+**Still to do in phase 6:** risk/KRI maintenance, read receipts, versions, archive and legal hold, disposal list; accessibility and performance tests.

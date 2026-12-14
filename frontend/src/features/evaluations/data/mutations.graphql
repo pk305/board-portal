@@ -4,3 +4,22 @@ mutation SubmitEvaluation($cycleId: ID!, $answers: [AnswerInput!]!) {
     submittedByMe
   }
 }
+
+mutation CreateEvaluation($boardId: ID!, $title: String!, $year: Int!, $questions: [QuestionInput!]!, $kind: String!, $anonymous: Boolean!, $closesAt: DateTime) {
+  createEvaluation(boardId: $boardId, title: $title, year: $year, questions: $questions, kind: $kind, anonymous: $anonymous, closesAt: $closesAt) {
+    id
+  }
+}
+
+mutation UpdateEvaluation($cycleId: ID!, $title: String, $kind: String, $anonymous: Boolean, $closesAt: DateTime, $questions: [QuestionInput!]) {
+  updateEvaluation(cycleId: $cycleId, title: $title, kind: $kind, anonymous: $anonymous, closesAt: $closesAt, questions: $questions) {
+    id
+  }
+}
+
+mutation SetEvaluationStatus($cycleId: ID!, $status: String!) {
+  setEvaluationStatus(cycleId: $cycleId, status: $status) {
+    id
+    status
+  }
+}

@@ -9,6 +9,11 @@ query Evaluations {
     closesAt
     submittedByMe
     completionPercent
+    boardId
+    boardName
+    canManage
+    responseCount
+    opensAt
     questions {
       id
       section
@@ -16,5 +21,24 @@ query Evaluations {
       kind
       order
     }
+  }
+}
+
+query EvaluationResults($cycleId: ID!) {
+  evaluationResults(cycleId: $cycleId) {
+    questionId
+    section
+    text
+    average
+    responses
+    comments
+  }
+}
+
+query EvaluationBoards {
+  myBoards {
+    id
+    name
+    canManage
   }
 }

@@ -9,7 +9,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.entities.models import Board, BoardMembership, Entity
 from apps.evaluations.models import EvaluationAnswer, EvaluationCycle, EvaluationQuestion
-from apps.evaluations.tasks import send_evaluation_reminders
+from apps.evaluations.tasks import close_lapsed_evaluations, send_evaluation_reminders
 from apps.notifications.models import Notification
 
 PW = "S3cure-pass-123"
@@ -132,3 +132,22 @@ class EvaluationTest(TestCase):
         cycle.closes_at = timezone.now() + timedelta(days=5)
         cycle.save()
         self.assertEqual(send_evaluation_reminders(), 0)
+
+    def test_open_cycle_closes_itself_at_the_closing_date(self):
+        from apps.audit.models import AuditLog
+
+        now = timezone.now()
+        lapsed = EvaluationCycle.objects.create(board=self.board, title="Lapsed", year=2026, status="OPEN",
+                                                opens_at=now - timedelta(days=10), closes_at=now - timedelta(minutes=5))
+        running = EvaluationCycle.objects.create(board=self.board, title="Running", year=2026, status="OPEN",
+                                                 opens_at=now, closes_at=now + timedelta(days=3))
+        undated = EvaluationCycle.objects.create(board=self.board, title="Undated", year=2026, status="OPEN", opens_at=now)
+        self.assertEqual(close_lapsed_evaluations(), 1)
+        statuses = dict(EvaluationCycle.objects.values_list("title", "status"))
+        self.assertEqual(statuses, {"Lapsed": "CLOSED", "Running": "OPEN", "Undated": "OPEN"})
+        self.assertTrue(AuditLog.objects.filter(action="EVALUATION_CLOSED", object_id=str(lapsed.pk)).exists())
+        # Only the secretary (managing seat) is told results are ready; members are not.
+        notified = set(Notification.objects.filter(title="Evaluation closed: Lapsed").values_list("user__email", flat=True))
+        self.assertEqual(notified, {"sec@example.com"})
+        self.assertEqual(close_lapsed_evaluations(), 0)  # idempotent
+        self.assertEqual({running.pk, undated.pk}, set(EvaluationCycle.objects.filter(status="OPEN").values_list("pk", flat=True)))
