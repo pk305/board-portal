@@ -46,7 +46,6 @@ def _after_password(info: Info, user) -> AuthPayload:
     if user.mfa_enabled:
         return AuthPayload(mfa_required=True, mfa_token=tokens.issue_mfa_challenge(user))
     if SystemSettings.load().effective_mfa_required:
-        # Allow a restricted session only to enrol MFA.
         return AuthPayload(mfa_enrolment_required=True, mfa_token=tokens.issue_mfa_challenge(user))
     return _after_mfa(info, user, mfa=False)
 
@@ -200,11 +199,6 @@ class Mutation:
         log_event("PRIVACY_NOTICE_ACCEPTED", actor=user, obj=user)
         return user
 
-    # ---- Administration (system administrator, company secretary) ----------
-    # M01-R9 / MC1-MC2: every change below is held for a second administrator's
-    # approval (apps.approvals; handlers in approval_actions.py). The mutations
-    # return the pending request; nothing changes until a checker approves.
-    # Deactivation is the exception: removing access is immediate (A.5.18).
     @strawberry.mutation(permission_classes=[IsAdmin], description="Submit a new user for approval (MC1).")
     def create_user(self, info: Info, data: CreateUserInput, reason: str) -> ApprovalRequestType:
         return _submit(info, "MC1_CREATE_USER", None, strawberry.asdict(data), reason)

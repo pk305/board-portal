@@ -17,9 +17,6 @@ from .models import LoginEvent
 
 User = get_user_model()
 
-# M01-R6: one message for every sign-in failure - unknown email, wrong password,
-# locked or inactive account - so the response never confirms that an account
-# exists. M01-R2's "contact the company secretary" advice is folded into it.
 SIGN_IN_FAILED = (
     "Invalid email or password. After repeated failed attempts the account is locked for a while; "
     "if you cannot sign in, contact the company secretary."
@@ -37,7 +34,6 @@ def record_login(request, email, outcome, user=None):
 
 
 def _burn_hash_time(password: str):
-    """Spend the time a real password check takes, so failures are indistinguishable by timing."""
     make_password(password)
 
 
@@ -105,7 +101,6 @@ def check_new_password(user, password: str):
 
 
 def set_new_password(user, password: str):
-    """User-chosen password: validates, clears a forced change and revokes every token."""
     from .sessions import revoke_all
 
     check_new_password(user, password)
@@ -120,13 +115,10 @@ def set_new_password(user, password: str):
     log_event("PASSWORD_CHANGED", actor=user, obj=user)
 
 
-# ---- Administration (M01-R7, MC2 "no one may do this for their own account") ----
-
 PRIVILEGED_ROLES = {Role.SUPER_ADMIN, Role.COMPANY_SECRETARY}
 
 
 def generate_one_time_password() -> str:
-    # 20 url-safe chars (~120 bits); meets the 12-character minimum (M01-R1).
     return secrets.token_urlsafe(15)
 
 
@@ -139,7 +131,7 @@ def assert_may_administer(actor, target):
 
 
 def issue_one_time_password(user) -> str:
-    """Set a random one-time password that must be changed at the next sign-in; revoke sessions."""
+
     from .sessions import revoke_all
 
     otp = generate_one_time_password()

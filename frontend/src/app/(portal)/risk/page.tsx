@@ -19,6 +19,8 @@ import {
 } from "@/features/risk/data/__generated__/mutations.generated";
 import { RiskOverviewDocument } from "@/features/risk/data/__generated__/queries.generated";
 import { ApprovalNote, CheckButtons, CheckDialog, DraftBadge, type CheckMode } from "@/features/risk/MakerChecker";
+import { RecordCapitalDialog, RecordKriDialog } from "@/features/risk/RecordFigure";
+import { useAuth } from "@/lib/auth/AuthProvider";
 import { useHashScroll } from "@/hooks/use-hash-scroll";
 import { fmtDateShort, fmtDateTime, fmtMoney, fmtPct, humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -72,6 +74,11 @@ export default function RiskPage() {
   const { data, loading, error, refetch } = useQuery(RiskOverviewDocument, { variables: { entityId } });
   useHashScroll(!!data);
   const [check, setCheck] = useState<Check | null>(null);
+  // MC13 makers: administrators and executives (RISK_EDITORS on the server).
+  const { hasRole } = useAuth();
+  const canRecord = hasRole("SUPER_ADMIN", "COMPANY_SECRETARY", "EXECUTIVE");
+  const [recording, setRecording] = useState<"kri" | "capital" | null>(null);
+  const recorded = () => { setRecording(null); refetch(); };
   const done = () => { setCheck(null); refetch(); };
   const [confirmCap, confirmCapState] = useMutation(ConfirmCapitalPositionDocument, { onCompleted: done });
   const [rejectCap, rejectCapState] = useMutation(RejectCapitalPositionDocument, { onCompleted: done });
@@ -182,7 +189,8 @@ export default function RiskPage() {
 
           <div className="mt-6 grid gap-6 lg:grid-cols-3">
             <SectionCard title="Residual risk heat map"><Heatmap cells={data?.riskHeatmap ?? []} /></SectionCard>
-            <SectionCard id="capital" title="Capital position" subtitle="Available capital against each entity's regulatory requirement" className="lg:col-span-2">
+            <SectionCard id="capital" title="Capital position" subtitle="Available capital against each entity's regulatory requirement" className="lg:col-span-2"
+              action={canRecord && <Button size="sm" variant="outline" onClick={() => setRecording("capital")}>Record position</Button>}>
               {data?.capitalPositions.length ? (
                 <Table>
                   <TableHeader><TableRow><TableHead>Period</TableHead><TableHead>Entity</TableHead><TableHead className="num">Available</TableHead><TableHead className="num">Required</TableHead><TableHead className="num">Ratio</TableHead><TableHead /></TableRow></TableHeader>
@@ -208,7 +216,8 @@ export default function RiskPage() {
             </SectionCard>
           </div>
 
-          <SectionCard id="register" title="Risk register" className="mt-6">
+          <SectionCard id="register" title="Risk register" className="mt-6"
+            action={canRecord && (data?.risks.some((r) => r.kris.length > 0) ?? false) && <Button size="sm" variant="outline" onClick={() => setRecording("kri")}>Record KRI reading</Button>}>
             <Table>
               <TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Risk</TableHead><TableHead>Category</TableHead><TableHead className="num">Inherent</TableHead><TableHead className="num">Residual</TableHead><TableHead>Rating</TableHead><TableHead>Treatment</TableHead><TableHead>KRIs</TableHead><TableHead>Owner</TableHead></TableRow></TableHeader>
               <TableBody>
@@ -267,6 +276,14 @@ export default function RiskPage() {
             ) : <EmptyState>No active placements.</EmptyState>}
           </SectionCard>
         </>
+      )}
+      {recording === "kri" && (
+        <RecordKriDialog onClose={() => setRecording(null)} onDone={recorded}
+          kris={data?.risks.flatMap((r) => r.kris.map((k) => ({ id: k.id, label: `${r.code} · ${k.name}${k.unit ? ` (${k.unit})` : ""}` }))) ?? []} />
+      )}
+      {recording === "capital" && (
+        <RecordCapitalDialog onClose={() => setRecording(null)} onDone={recorded}
+          entities={data?.entities.map((e) => ({ id: e.id, label: e.name })) ?? []} />
       )}
       {check && (
         <CheckDialog key={`${check.kind}-${check.mode}-${check.id}`} mode={check.mode} title={check.title} description={check.description}

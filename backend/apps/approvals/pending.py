@@ -1,13 +1,3 @@
-"""A small GraphQL type that domain types expose as `pendingApproval` (MC-R2 "Awaiting approval").
-
-    from apps.approvals.pending import PendingApproval, pending_approval_for
-
-    @strawberry_django.field
-    def pending_approval(self, root: Thing) -> PendingApproval | None:
-        return pending_approval_for(root)
-
-Kept free of other GraphQL type imports so any app can use it without import cycles.
-"""
 from datetime import datetime
 
 import strawberry

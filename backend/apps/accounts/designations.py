@@ -1,14 +1,3 @@
-"""Maker-checker designations (doc 02 "Maker-checker rules").
-
-Checkers such as the Group Company Secretary or the CFO are *designations* held
-by ordinary users, not roles. A user may hold several. Grants and ends are kept
-as history (`UserDesignation.ended_at`); only rows with no end are current.
-
-Public API used by other apps:
-    Designation                      - the codes
-    has_designation(user, *codes)    - does an active user currently hold any code
-    users_with_designation(*codes)   - active users currently holding any code
-"""
 from django.db import models
 
 

@@ -53,3 +53,10 @@ mutation SetMinutesStatus($meetingId: ID!, $status: String!) {
     approvedAt
   }
 }
+
+mutation SubmitMinutesForApproval($meetingId: ID!, $reason: String!) {
+  submitMinutesForApproval(meetingId: $meetingId, reason: $reason) {
+    id
+    status
+  }
+}

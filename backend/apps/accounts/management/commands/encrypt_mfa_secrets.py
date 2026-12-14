@@ -1,7 +1,3 @@
-"""Encrypt authenticator secrets stored before FIELD_ENCRYPTION_KEY was configured (M01-R8).
-
-Also re-encrypts with the first (newest) key after a key rotation when --rotate is given.
-"""
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.accounts.crypto import PREFIX, encryption_enabled
@@ -25,7 +21,7 @@ def encrypt_all(rotate=False) -> int:
     from django.db import connection
 
     done = 0
-    # Read the stored column directly: the model field would decrypt it.
+
     with connection.cursor() as cur:
         cur.execute(f"SELECT id, mfa_secret FROM {User._meta.db_table} WHERE mfa_secret <> ''")
         raw = cur.fetchall()

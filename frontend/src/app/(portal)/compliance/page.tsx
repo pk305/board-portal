@@ -18,6 +18,7 @@ import {
   DeclareConflictDocument,
   MarkObligationSubmittedDocument,
   ProposePolicyApprovalDocument,
+  RecordGiftDocument,
   RecordTrainingDocument,
   RejectPolicyApprovalDocument,
   RejectTrainingDocument,
@@ -75,6 +76,15 @@ export default function CompliancePage() {
   const trainingDone = () => { setTraining(blankTraining); refetch(); };
   const [recordTraining, recordTrainingState] = useMutation(RecordTrainingDocument, { onCompleted: trainingDone });
   const [updateTraining, updateTrainingState] = useMutation(UpdateTrainingDocument, { onCompleted: trainingDone });
+  // MC11 maker: the recipient (or giver) records the entry; the company secretary decides it.
+  const blankGift = { direction: "RECEIVED", counterparty: "", description: "", value: "", currency: "KES", date: "" };
+  const [gift, setGift] = useState(blankGift);
+  const [recordGift, recordGiftState] = useMutation(RecordGiftDocument, { onCompleted: () => { setGift(blankGift); refetch(); } });
+  function saveGift(e: FormEvent) {
+    e.preventDefault();
+    void recordGift({ variables: { data: gift } }).catch(() => {});
+  }
+
   function saveTraining(e: FormEvent) {
     e.preventDefault();
     const { id, ...fields } = training;
@@ -351,6 +361,47 @@ export default function CompliancePage() {
                 </TableBody>
               </Table>
             ) : <EmptyState>No training recorded yet.</EmptyState>}
+          </SectionCard>
+
+          <SectionCard id="gifts" title="My gifts and hospitality" subtitle="Record anything given or received; the company secretary accepts or declines each entry" className="mt-6">
+            <form onSubmit={saveGift} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              <Field label="Given or received">
+                <Select value={gift.direction} onValueChange={(v) => setGift({ ...gift, direction: v })}>
+                  <SelectTrigger aria-label="Given or received"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="RECEIVED">Received</SelectItem>
+                    <SelectItem value="GIVEN">Given</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="From or to"><Input required value={gift.counterparty} onChange={(e) => setGift({ ...gift, counterparty: e.target.value })} /></Field>
+              <Field label="Description" className="lg:col-span-2"><Input required value={gift.description} onChange={(e) => setGift({ ...gift, description: e.target.value })} /></Field>
+              <Field label="Value"><Input required type="number" min="0" step="0.01" value={gift.value} onChange={(e) => setGift({ ...gift, value: e.target.value })} /></Field>
+              <Field label="Date"><Input required type="date" value={gift.date} onChange={(e) => setGift({ ...gift, date: e.target.value })} /></Field>
+              <div className="flex items-end lg:col-span-6">
+                <Button type="submit" disabled={recordGiftState.loading}>Record entry</Button>
+              </div>
+            </form>
+            <ErrorNote error={recordGiftState.error} />
+            {data?.myGifts.length ? (
+              <Table className="mt-4">
+                <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Entry</TableHead><TableHead className="num">Value</TableHead><TableHead>Decision</TableHead></TableRow></TableHeader>
+                <TableBody>
+                  {data.myGifts.map((g) => (
+                    <TableRow key={g.id}>
+                      <TableCell className="whitespace-nowrap">{fmtDateShort(g.date)}</TableCell>
+                      <TableCell>{humanize(g.direction)} · {g.counterparty}<span className="block text-xs text-muted-foreground">{g.description}</span></TableCell>
+                      <TableCell className="num">{g.currency} {Number(g.value).toLocaleString()}</TableCell>
+                      <TableCell>
+                        <StatusBadge value={g.accepted === true ? "APPROVED" : g.accepted === false ? "DECLINED" : "PENDING"}
+                          label={g.accepted === true ? "Accepted" : g.accepted === false ? "Declined" : "Awaiting company secretary"} />
+                        {g.approvedBy && g.decidedAt && <span className="block text-xs text-muted-foreground">by {g.approvedBy.fullName}, {fmtDateShort(g.decidedAt)}</span>}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : <EmptyState>No gifts or hospitality recorded.</EmptyState>}
           </SectionCard>
         </>
       )}

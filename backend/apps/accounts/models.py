@@ -60,21 +60,17 @@ class User(AbstractUser):
     timezone = models.CharField(max_length=64, default="Africa/Nairobi", help_text="IANA zone")
     avatar_key = models.CharField(max_length=512, blank=True)
 
-    # MFA (A.8.5). Secret encrypted at field level (M01-R8); see crypto.py.
     mfa_enabled = models.BooleanField(default=False)
     mfa_secret = EncryptedCharField(max_length=255, blank=True)
 
-    # Lockout & session revocation
     failed_login_count = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
     token_version = models.PositiveIntegerField(default=1)
     password_changed_at = models.DateTimeField(null=True, blank=True)
-    # Set when an administrator issues a one-time password (M01-R7); sign-in then
-    # only allows a password change until it is cleared.
+
     must_change_password = models.BooleanField(default=False)
     last_activity_at = models.DateTimeField(null=True, blank=True)
 
-    # Privacy (ISO/IEC 27701, Kenya Data Protection Act 2019)
     privacy_notice_accepted_at = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = "email"
@@ -98,7 +94,6 @@ class User(AbstractUser):
 
 
 class LoginEvent(models.Model):
-    """Authentication events (A.8.15 logging, A.8.16 monitoring)."""
 
     class Outcome(models.TextChoices):
         SUCCESS = "SUCCESS"
@@ -119,14 +114,6 @@ class LoginEvent(models.Model):
 
 
 class AuthSession(models.Model):
-    """One signed-in device: a refresh-token family (M01-R4/R5, document 04 "Session").
-
-    Refresh tokens are single use. Each carries this session's id (`sid`) and a
-    `jti`; only `current_jti` may be exchanged. Presenting an older jti (outside a
-    short multi-tab grace window) is treated as token theft and revokes the
-    session. `auth_time` fixes the absolute limit; `last_activity_at` drives the
-    server-side idle timeout.
-    """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="auth_sessions")
@@ -152,9 +139,6 @@ class AuthSession(models.Model):
 
 
 class UserDesignation(models.Model):
-    """A maker-checker designation held by a user (see designations.py). History is kept: ending sets ended_at."""
-
-
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="designations")

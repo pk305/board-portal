@@ -110,7 +110,7 @@ Roles; seat-based board access; classifications; soft delete; password, lockout,
 - Audit (M10): sensitive values masked; chain writes serialised and protected by a database trigger against update and delete; nightly check result stored, re-check on demand; filters by object and date range.
 - Notifications (M11): email can be switched off; email subjects and bodies carry no board content (S4); SMS and digest options removed.
 
-**Still open from section 2:** watermarking of non-PDF papers (Q9); CSP `'unsafe-inline'`; production default secrets for object storage; disposal-list and evidence-picker screens; evaluation cycles do not close themselves at the closing date; a chair who drafted the minutes cannot have them approved until checker escalation exists.
+**Still open from section 2:** watermarking of non-PDF papers (Q9); CSP `'unsafe-inline'`; production default secrets for object storage; disposal-list and evidence-picker screens; evaluation cycles do not close themselves at the closing date. (Minutes drafted by the chair: resolved in phase 5, routed to the Group Company Secretary.)
 
 **Done on 12 December 2026: platform and stack (section 2, documents 04–06)**
 - Python is installed with uv from `backend/uv.lock` (exact versions and checksums); `requirements.txt` removed. Web installs with pnpm from its lock file, pnpm itself pinned in `package.json`.
@@ -127,4 +127,12 @@ Roles; seat-based board access; classifications; soft delete; password, lockout,
 - Group Legal (Q12): official MinIO images are no longer published; development uses a community build of a dated MinIO release.
 - Not yet verified: Docker image builds and storage bucket sync (no Docker daemon on the development machine).
 
-**Next:** maker-checker with designations (phase 5); then the missing screens and accessibility and performance tests (phase 6).
+**Done by 14 December 2026: maker-checker with designations (phase 5, Q5, Q6)**
+- Checkers are designations held by users (Group Company Secretary, Group CEO, Group Legal, Head of Risk and Compliance, CFO, CRO), granted and ended through MC1 with history kept.
+- One approvals service (`apps/approvals`) applies MC-R1 to MC-R8: maker never checks, nothing changes until approval, old and new values side by side with supporting papers, rejection needs a reason, editing restarts approval, both people and times audited, fallback to the Group Company Secretary or Group CEO, escalation after D4 working days (nightly job).
+- Held for approval through that service: MC1, MC2, MC3, MC5 (including routing to the Group Company Secretary when the chair drafted the minutes), MC6, MC7, MC8, MC9. Checked in place by their own modules: MC4, MC10, MC11, MC12 (compliance), MC13, MC14 (risk); these appear in the same approvals inbox and escalate the same way.
+- Screens: approvals inbox and request page; user administration submits MC1 and MC2; meetings, documents, resolutions, compliance and risk pages carry the maker and checker buttons, including sending minutes for escalated approval, recording gifts (MC11), and recording KRI readings and capital positions as drafts (MC13).
+
+**Still open from phase 5:** the maker side of MC3 (appoint, change, retire members) has no screen until the entities and boards screens exist (phase 6).
+
+**Next:** the missing screens and accessibility and performance tests (phase 6).

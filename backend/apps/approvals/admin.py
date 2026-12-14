@@ -5,7 +5,6 @@ from .models import ApprovalRequest
 
 @admin.register(ApprovalRequest)
 class ApprovalRequestAdmin(admin.ModelAdmin):
-    """Read-only: decisions are made in the portal so the rules are enforced (MC-R1)."""
 
     list_display = ["submitted_at", "action", "target_label", "status", "maker", "checker", "escalated_at"]
     list_filter = ["status", "action"]

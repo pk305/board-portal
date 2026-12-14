@@ -1,7 +1,3 @@
-"""Sign-in sessions: idle timeout, absolute limit and single-use refresh tokens.
-
-M01-R4, M01-R5 and document 04 "Security architecture - Session".
-"""
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -16,12 +12,8 @@ from apps.core.models import SystemSettings
 
 from .models import AuthSession
 
-# Two browser tabs share one refresh cookie and may refresh at the same moment.
-# The token rotated away less than this long ago is accepted once more (it is
-# answered with the *current* jti, so no second branch is created).
 ROTATION_GRACE = timedelta(seconds=30)
-# last_activity_at is written at most this often per session, keeping the
-# per-request cost to a read.
+
 ACTIVITY_WRITE_INTERVAL = timedelta(seconds=60)
 
 SESSION_EXPIRED = "Session expired. Please sign in again."
@@ -70,14 +62,13 @@ def start_session(user, request=None) -> IssuedTokens:
 
 
 def rotate(refresh_token: str):
-    """Exchange a refresh token for a new pair. Returns (user, IssuedTokens)."""
+
     payload = tokens.decode(refresh_token, "refresh")
     sid, jti = payload.get("sid"), payload.get("jti")
     if not sid or not jti:
         raise NotAuthenticated("Session revoked.")
     now = timezone.now()
-    # Revocations must commit, so failures are decided inside the transaction
-    # and raised after it.
+
     failure = None
     with transaction.atomic():
         session = (
@@ -130,7 +121,7 @@ def revoke_all(user, reason: str):
 
 
 def touch(session: AuthSession, now=None):
-    """Record activity, throttled so most requests cost no write."""
+
     now = now or timezone.now()
     if now - session.last_activity_at >= ACTIVITY_WRITE_INTERVAL:
         AuthSession.objects.filter(pk=session.pk).update(last_activity_at=now)

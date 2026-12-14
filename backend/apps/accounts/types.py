@@ -96,8 +96,6 @@ class AuthPayload:
     mfa_required: bool = False
     mfa_enrolment_required: bool = False
     mfa_token: str | None = None
-    # M01-R7: signed in with a one-time password; call completePasswordChange
-    # with this token before a full session is issued.
     password_change_required: bool = False
     password_change_token: str | None = None
     user: UserType | None = None

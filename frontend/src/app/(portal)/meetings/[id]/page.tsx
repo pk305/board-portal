@@ -16,8 +16,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
-  PublishPackDocument, RsvpDocument, SaveMinutesDocument, SetMinutesStatusDocument, UpdateMeetingStatusDocument,
+  PublishPackDocument, RsvpDocument, SaveMinutesDocument, SetMinutesStatusDocument, SubmitMinutesForApprovalDocument,
+  UpdateMeetingStatusDocument,
 } from "@/features/meetings/data/__generated__/mutations.generated";
+import { ApprovalStatusBadge, ReasonDialog } from "@/features/approvals/components";
 import { MeetingDetailDocument, type MeetingDetailQuery } from "@/features/meetings/data/__generated__/queries.generated";
 import { getAccessToken } from "@/lib/auth/session";
 import { useRuntimeConfig } from "@/lib/runtime-config/client";
@@ -272,6 +274,11 @@ function MinutesPanel({ meetingId, minutes, canManage, onSaved }: {
   const [content, setContent] = useState(minutes?.content ?? "");
   const [save, saveState] = useMutation(SaveMinutesDocument, { onCompleted: onSaved });
   const [setStatus, statusState] = useMutation(SetMinutesStatusDocument, { onCompleted: onSaved });
+  const [routeOpen, setRouteOpen] = useState(false);
+  const [submitForApproval, submitState] = useMutation(SubmitMinutesForApprovalDocument, {
+    onCompleted: () => { setRouteOpen(false); onSaved(); },
+  });
+  const pending = minutes?.pendingApproval;
   const editable = minutes ? minutes.canEdit : canManage;
 
   if (!canManage) {
@@ -288,9 +295,34 @@ function MinutesPanel({ meetingId, minutes, canManage, onSaved }: {
       <Textarea aria-label="Minutes" className="h-80 font-mono text-xs" disabled={!editable} value={content} onChange={(e) => setContent(e.target.value)}
         placeholder="1. OPENING&#10;The Chair called the meeting to order at 09:00 and confirmed a quorum was present…" />
       <ErrorNote error={saveState.error ?? statusState.error} />
-      {minutes?.status === "CIRCULATED" && !minutes.nextStatuses.includes("APPROVED") && (
+      {pending ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <ApprovalStatusBadge status="PENDING" />
+          <span>
+            Sent for approval by {pending.makerName} on {fmtDate(pending.submittedAt)}.{" "}
+            <a className="underline" href={`/approvals/${pending.id}`}>View request</a>
+          </span>
+        </div>
+      ) : minutes?.needsEscalatedApproval ? (
+        <div className="mt-3 space-y-2 text-xs text-muted-foreground">
+          <p>
+            No current chair can approve these minutes, because the chair drafted or edited them or the board has no chair.
+            Send them to the Group Company Secretary (or the Group CEO) for approval.
+          </p>
+          <Button size="sm" variant="outline" onClick={() => setRouteOpen(true)}>Send for approval</Button>
+        </div>
+      ) : minutes?.status === "CIRCULATED" && !minutes.nextStatuses.includes("APPROVED") && (
         <p className="mt-3 text-xs text-muted-foreground">The board chair approves the minutes once the meeting has closed; whoever drafted them cannot approve them.</p>
       )}
+      <ReasonDialog
+        open={routeOpen}
+        title="Send minutes for approval"
+        description="The Group Company Secretary, or the Group CEO, approves the minutes on the board's behalf (MC5, MC-R7)."
+        busy={submitState.loading}
+        error={submitState.error}
+        onOpenChange={setRouteOpen}
+        onSubmit={(reason) => submitForApproval({ variables: { meetingId, reason } }).catch(() => {})}
+      />
       {(editable || (minutes?.nextStatuses.length ?? 0) > 0) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {editable && <Button disabled={saveState.loading} onClick={() => save({ variables: { meetingId, content } }).catch(() => {})}>Save draft</Button>}

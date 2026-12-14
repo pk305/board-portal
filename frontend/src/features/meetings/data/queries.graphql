@@ -104,6 +104,13 @@ query MeetingDetail($id: ID!) {
       updatedAt
       nextStatuses
       canEdit
+      needsEscalatedApproval
+      pendingApproval {
+        id
+        actionTitle
+        submittedAt
+        makerName
+      }
       draftedBy {
         id
         fullName

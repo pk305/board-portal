@@ -1,25 +1,3 @@
-"""MC1 / MC2 maker-checker actions (doc 02 "Maker-checker rules", M01-R9).
-
-Reference implementations for the approvals registry. Makers are
-administrators (system administrator or company secretary). Checkers:
-
-- MC1 create user / change role: a second administrator. A system administrator
-  account (granting the role, or changing an existing one) is checked by another
-  system administrator only.
-- MC2 reset password or MFA, unlock, reactivate: a second administrator or the
-  company secretary; for a system administrator's account, another system
-  administrator. Nobody acts on or checks their own account.
-- Designations (who may check what, so MC1-style): a second system
-  administrator; the Group Company Secretary designation may also be checked by
-  the Group CEO.
-
-One-time passwords are created only when the checker approves and are returned
-once, to the checker, in the approveRequest response (never stored, never
-emailed). The checker passes them to the user out of band.
-
-Deactivation is NOT held for approval: removing access must be immediate
-(ISO/IEC 27001 A.5.18). It is audited; reactivation is MC2.
-"""
 from django.db.models import Q
 from django.utils import timezone
 

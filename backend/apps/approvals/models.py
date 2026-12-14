@@ -1,4 +1,3 @@
-"""Maker-checker approval requests (doc 02 "Maker-checker rules", W8)."""
 import uuid
 
 from django.conf import settings
@@ -9,7 +8,6 @@ from django.utils import timezone
 
 
 class ApprovalRequest(models.Model):
-    """One proposed change, held until a different person approves it (MC-R1, MC-R2)."""
 
     class Status(models.TextChoices):
         PENDING = "PENDING", "Awaiting approval"
@@ -26,8 +24,7 @@ class ApprovalRequest(models.Model):
     content_type = models.ForeignKey(ContentType, null=True, blank=True, on_delete=models.PROTECT)
     object_id = models.CharField(max_length=64, blank=True)
     target = GenericForeignKey("content_type", "object_id")
-    # "One awaiting request per (action, target)": the target's identity, or an
-    # action-supplied key for creates (e.g. the new user's email).
+    
     target_key = models.CharField(max_length=255)
     target_label = models.CharField(max_length=255, blank=True)
 
@@ -70,7 +67,6 @@ class ApprovalRequest(models.Model):
 
 
 class InboxEscalation(models.Model):
-    """Escalation marker for items from registered inbox sources (native workflows), so they are flagged once."""
 
     key = models.CharField(max_length=255, unique=True)
     escalated_at = models.DateTimeField(default=timezone.now)

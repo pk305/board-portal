@@ -1,19 +1,3 @@
-"""The shared maker-checker service (doc 02 "Maker-checker rules", W8).
-
-Public API (other apps use these, never the model directly):
-
-    submit(maker, code, target, payload, reason, documents=()) -> ApprovalRequest
-    resubmit(maker, request_id, payload=None, reason=None, documents=None) -> ApprovalRequest
-    approve(checker, request_id, comment="") -> (ApprovalRequest, dict)   # dict: one-time values for the checker
-    reject(checker, request_id, reason) -> ApprovalRequest
-    withdraw(maker, request_id, reason="") -> ApprovalRequest
-    checkers_for(req) -> QuerySet[User]
-    can_approve(user, req) -> (bool, str)
-    pending_request_for(target, code=None) -> ApprovalRequest | None
-    pending_requests_for(target) -> list[ApprovalRequest]
-    inbox_for(user) -> list[InboxItem]
-    escalate_overdue(now=None) -> int
-"""
 import json
 import logging
 
@@ -51,15 +35,12 @@ def _notify(user, title, link, body=""):
     from apps.notifications.models import Notification
     from apps.notifications.services import notify
 
-    # In-app title may name the action; the email is generic (S4, M11-R1).
     notify(user, Notification.Kind.APPROVAL, title, body, link)
 
 
 def _link(req) -> str:
     return f"/approvals/{req.pk}"
 
-
-# ---- Routing (MC-R1, MC-R7) ---------------------------------------------------
 
 def _excluded_ids(req) -> set:
     action = registry.get(req.action)
@@ -76,9 +57,7 @@ def escalation_contacts(excluded_ids) -> list:
     return []
 
 
-def checkers_for(req):
-    """Everyone who may check `req` now. Never the maker or a conflicted person (MC-R1).
-    If the action names nobody, the request goes to the GCS, else the Group CEO (MC-R7)."""
+
     action = registry.get(req.action)
     excluded = _excluded_ids(req)
     qs = action.eligible_checkers(req).filter(is_active=True).exclude(pk__in=excluded).distinct()

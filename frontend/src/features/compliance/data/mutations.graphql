@@ -90,3 +90,9 @@ mutation RejectPolicyApproval($id: ID!, $reason: String!) {
     ...PolicyApproval
   }
 }
+
+mutation RecordGift($data: GiftInput!) {
+  recordGift(data: $data) {
+    id
+  }
+}

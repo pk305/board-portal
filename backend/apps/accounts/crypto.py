@@ -1,14 +1,3 @@
-"""Field-level encryption for authenticator secrets (M01-R8, document 04 "Data at rest").
-
-Values are stored as ``fernet:<token>`` using the `cryptography` package's Fernet
-(AES-128-CBC + HMAC-SHA256). Keys come from settings.FIELD_ENCRYPTION_KEYS (env
-FIELD_ENCRYPTION_KEY, comma-separated; the first key encrypts, all keys decrypt,
-so keys can be rotated). Production settings refuse to start without a key.
-
-Without a key (local development only) values are stored as entered. Values
-without the prefix are read as legacy plaintext, so a database encrypted later
-(`manage.py encrypt_mfa_secrets`) keeps working throughout.
-"""
 from functools import lru_cache
 
 from django.conf import settings

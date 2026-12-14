@@ -77,6 +77,22 @@ query Compliance {
       fullName
     }
   }
+  # MC11 maker: the user's own entries and their decision.
+  myGifts: giftRegister(mineOnly: true) {
+    id
+    direction
+    counterparty
+    description
+    value
+    currency
+    date
+    accepted
+    decidedAt
+    approvedBy {
+      id
+      fullName
+    }
+  }
   # MC11: entries this user may decide (company secretary, never the recipient).
   giftsToDecide {
     id

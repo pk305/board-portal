@@ -49,3 +49,15 @@ mutation RejectPlacementApproval($id: ID!, $reason: String!) {
     ...PlacementApproval
   }
 }
+
+mutation RecordKri($kriId: ID!, $periodEnd: Date!, $value: Decimal!, $commentary: String!) {
+  recordKri(kriId: $kriId, periodEnd: $periodEnd, value: $value, commentary: $commentary) {
+    id
+  }
+}
+
+mutation RecordCapitalPosition($data: CapitalInput!) {
+  recordCapitalPosition(data: $data) {
+    id
+  }
+}
