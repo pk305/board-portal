@@ -249,6 +249,11 @@ class Mutation:
         if reason:
             raise ValidationFailed(reason)
         values = strawberry.asdict(data)
+        values["reference"] = values["reference"].strip()
+        if not values["reference"]:
+            raise ValidationFailed("Give the resolution a reference, e.g. RES/BRD/2026/014.")
+        if Resolution.objects.filter(reference__iexact=values["reference"]).exists():
+            raise ValidationFailed(f"The reference {values['reference']} is already used by another resolution.")
         doc_ids = list(dict.fromkeys(values.pop("supporting_document_ids") or []))
         board_id, meeting_id, item_id = values.pop("board_id"), values.pop("meeting_id"), values.pop("agenda_item_id")
         meeting = _validate_links(board_id, meeting_id, item_id)

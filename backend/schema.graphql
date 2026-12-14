@@ -316,9 +316,18 @@ type BoardType {
   isActive: Boolean!
   entity: EntityType!
   parentBoard: BoardType
+
+  """Committees of this board the viewer may see"""
   committees: [BoardType!]!
   kindLabel: String!
+
+  """Current seats; empty unless the viewer may see this board"""
   members: [BoardMembershipType!]!
+
+  """
+  Whether the viewer holds the chair or secretary seat (manages the board)
+  """
+  canManage: Boolean!
 
   """
   Whether the viewer may propose appointments, seat changes and retirements (MC3)
@@ -809,6 +818,10 @@ type EntityType {
   ownershipPercent: Decimal
   isActive: Boolean!
   parent: EntityType
+
+  """
+  Boards of this entity the viewer may see (seats; auditors and the Group Company Secretary see all)
+  """
   boards: [BoardType!]!
   entityTypeLabel: String!
 }
@@ -893,6 +906,17 @@ input FileInput {
   sha256: String!
 }
 
+input FitAndProperInput {
+  userId: ID!
+  entityId: ID!
+  regulator: String! = "IRA"
+  status: String! = "PENDING"
+  submittedOn: Date = null
+  approvedOn: Date = null
+  nextDueOn: Date = null
+  notes: String! = ""
+}
+
 """Regulator fit-and-proper status for directors and key persons."""
 type FitAndProperType {
   id: UUID!
@@ -903,6 +927,9 @@ type FitAndProperType {
   nextDueOn: Date
   user: UserType!
   entity: EntityType!
+
+  """Administrators and the person assessed only"""
+  notes: String!
 }
 
 """
@@ -1016,7 +1043,9 @@ type ListOptionType {
   isActive: Boolean!
 }
 
-"""Authentication events (A.8.15 logging, A.8.16 monitoring)."""
+"""
+LoginEvent(id, user, email_attempted, outcome, ip_address, user_agent, at)
+"""
 type LoginEventType {
   id: ID!
   emailAttempted: String!
@@ -1071,6 +1100,16 @@ type MeetingType {
   Whether the current user holds the chair or secretary seat on this board
   """
   canManage: Boolean!
+
+  """
+  Whether the viewer may add, edit, reorder or remove agenda items now (before publication, MC8)
+  """
+  canEditAgenda: Boolean!
+
+  """
+  Whether the viewer may record attendance now (in progress or concluded, W2)
+  """
+  canRecordAttendance: Boolean!
 
   """Statuses the current user may set with updateMeeting (W2)"""
   nextStatuses: [String!]!
@@ -1386,6 +1425,10 @@ type Mutation {
   Withdraw. MC9: the drafter's call submits the withdrawal for approval instead.
   """
   withdrawResolution(id: ID!, reason: String!): ResolutionType!
+
+  """Record a director's or key person's fit-and-proper status (M08)"""
+  recordFitAndProper(data: FitAndProperInput!): FitAndProperType!
+  updateFitAndProper(id: ID!, data: FitAndProperInput!): FitAndProperType!
   createObligation(data: ObligationInput!): RegulatoryObligationType!
   markObligationSubmitted(id: ID!, submittedOn: Date = null, evidenceDocumentId: ID = null, evidenceNote: String! = ""): RegulatoryObligationType!
   confirmObligationEvidence(id: ID!): RegulatoryObligationType!

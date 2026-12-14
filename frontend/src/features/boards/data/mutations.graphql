@@ -1,0 +1,48 @@
+mutation CreateEntity($data: EntityInput!) {
+  createEntity(data: $data) {
+    id
+  }
+}
+
+mutation CreateBoard($data: BoardInput!) {
+  createBoard(data: $data) {
+    id
+  }
+}
+
+mutation AppointMember(
+  $boardId: ID!
+  $userId: ID!
+  $reason: String!
+  $position: String!
+  $isVoting: Boolean!
+  $startDate: Date
+  $appointmentReference: String!
+) {
+  appointMember(
+    boardId: $boardId
+    userId: $userId
+    reason: $reason
+    position: $position
+    isVoting: $isVoting
+    startDate: $startDate
+    appointmentReference: $appointmentReference
+  ) {
+    id
+    status
+  }
+}
+
+mutation ChangeMembership($membershipId: ID!, $reason: String!, $position: String, $isVoting: Boolean, $effectiveDate: Date) {
+  changeMembership(membershipId: $membershipId, reason: $reason, position: $position, isVoting: $isVoting, effectiveDate: $effectiveDate) {
+    id
+    status
+  }
+}
+
+mutation EndMembership($membershipId: ID!, $reason: String!, $endDate: Date) {
+  endMembership(membershipId: $membershipId, reason: $reason, endDate: $endDate) {
+    id
+    status
+  }
+}

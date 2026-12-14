@@ -298,8 +298,11 @@ export type BoardMembershipType = {
 /** A main board or a board committee. */
 export type BoardType = {
   __typename?: 'BoardType';
+  /** Whether the viewer holds the chair or secretary seat (manages the board) */
+  canManage: Scalars['Boolean']['output'];
   /** Whether the viewer may propose appointments, seat changes and retirements (MC3) */
   canProposeMemberChanges: Scalars['Boolean']['output'];
+  /** Committees of this board the viewer may see */
   committees: Array<BoardType>;
   entity: EntityType;
   id: Scalars['UUID']['output'];
@@ -309,6 +312,7 @@ export type BoardType = {
   kindLabel: Scalars['String']['output'];
   /** Summary of the terms of reference / charter */
   mandate: Scalars['String']['output'];
+  /** Current seats; empty unless the viewer may see this board */
   members: Array<BoardMembershipType>;
   minMeetingsPerYear: Scalars['Int']['output'];
   name: Scalars['String']['output'];
@@ -705,6 +709,7 @@ export type EntityInput = {
 /** A legal entity in the group: holding company, brokers, actuarial, investments, technology. */
 export type EntityType = {
   __typename?: 'EntityType';
+  /** Boards of this entity the viewer may see (seats; auditors and the Group Company Secretary see all) */
   boards: Array<BoardType>;
   /** ISO 3166-1 alpha-2 */
   country: Scalars['String']['output'];
@@ -800,6 +805,17 @@ export type FileInput = {
   sizeBytes: Scalars['Int']['input'];
 };
 
+export type FitAndProperInput = {
+  approvedOn?: InputMaybe<Scalars['Date']['input']>;
+  entityId: Scalars['ID']['input'];
+  nextDueOn?: InputMaybe<Scalars['Date']['input']>;
+  notes?: Scalars['String']['input'];
+  regulator?: Scalars['String']['input'];
+  status?: Scalars['String']['input'];
+  submittedOn?: InputMaybe<Scalars['Date']['input']>;
+  userId: Scalars['ID']['input'];
+};
+
 /** Regulator fit-and-proper status for directors and key persons. */
 export type FitAndProperType = {
   __typename?: 'FitAndProperType';
@@ -807,6 +823,8 @@ export type FitAndProperType = {
   entity: EntityType;
   id: Scalars['UUID']['output'];
   nextDueOn?: Maybe<Scalars['Date']['output']>;
+  /** Administrators and the person assessed only */
+  notes: Scalars['String']['output'];
   regulator: Scalars['String']['output'];
   status: ComplianceFitAndProperAssessmentStatusEnum;
   submittedOn?: Maybe<Scalars['Date']['output']>;
@@ -917,7 +935,7 @@ export type ListOptionType = {
   sortOrder: Scalars['Int']['output'];
 };
 
-/** Authentication events (A.8.15 logging, A.8.16 monitoring). */
+/** LoginEvent(id, user, email_attempted, outcome, ip_address, user_agent, at) */
 export type LoginEventType = {
   __typename?: 'LoginEventType';
   at: Scalars['DateTime']['output'];
@@ -947,10 +965,14 @@ export type MeetingType = {
   agenda: Array<AgendaItemType>;
   attendance: Array<AttendanceType>;
   board: BoardType;
+  /** Whether the viewer may add, edit, reorder or remove agenda items now (before publication, MC8) */
+  canEditAgenda: Scalars['Boolean']['output'];
   /** Whether the current user holds the chair or secretary seat on this board */
   canManage: Scalars['Boolean']['output'];
   /** Whether the viewer may submit the pack for the chair's approval (MC8): the meeting is scheduled and no publication request is pending */
   canPublishPack: Scalars['Boolean']['output'];
+  /** Whether the viewer may record attendance now (in progress or concluded, W2) */
+  canRecordAttendance: Scalars['Boolean']['output'];
   classification: MeetingsMeetingClassificationEnum;
   endsAt: Scalars['DateTime']['output'];
   id: Scalars['UUID']['output'];
@@ -1203,6 +1225,8 @@ export type Mutation = {
   recheckAuditChain: AuditChainStatus;
   recordAttendance: MeetingType;
   recordCapitalPosition: CapitalPositionType;
+  /** Record a director's or key person's fit-and-proper status (M08) */
+  recordFitAndProper: FitAndProperType;
   recordGift: GiftRegisterEntryType;
   recordKri: KriType;
   recordTraining: TrainingRecordType;
@@ -1238,6 +1262,7 @@ export type Mutation = {
   unlockUser: ApprovalRequestType;
   updateActionItem: ActionItemType;
   updateEvaluation: EvaluationCycleType;
+  updateFitAndProper: FitAndProperType;
   updateMeeting: MeetingType;
   updateProfile: UserType;
   updateSystemSettings: SystemSettingsType;
@@ -1552,6 +1577,11 @@ export type MutationRecordCapitalPositionArgs = {
 };
 
 
+export type MutationRecordFitAndProperArgs = {
+  data: FitAndProperInput;
+};
+
+
 export type MutationRecordGiftArgs = {
   data: GiftInput;
 };
@@ -1734,6 +1764,12 @@ export type MutationUpdateEvaluationArgs = {
   kind?: InputMaybe<Scalars['String']['input']>;
   questions?: InputMaybe<Array<QuestionInput>>;
   title?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type MutationUpdateFitAndProperArgs = {
+  data: FitAndProperInput;
+  id: Scalars['ID']['input'];
 };
 
 

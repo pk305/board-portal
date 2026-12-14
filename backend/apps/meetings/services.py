@@ -192,3 +192,15 @@ def approve_minutes(minutes: Minutes, actor, audit: dict | None = None) -> Minut
 
 def minutes_next_statuses(user, minutes: Minutes) -> list[str]:
     return [s for s in MINUTES_TRANSITIONS.get(minutes.status, ()) if minutes_transition_error(user, minutes, s) is None]
+
+
+# ---- Agenda and attendance windows (MC8, W2) ---------------------------------------
+
+def agenda_editable(meeting) -> bool:
+    """The agenda is a working draft until the pack is published; the chair approved it with the pack (MC8)."""
+    return not meeting.pack_published_at and meeting.status in (Meeting.Status.DRAFT, Meeting.Status.SCHEDULED)
+
+
+def attendance_recordable(meeting) -> bool:
+    """W2 step 6: attendance is recorded at the meeting and is fixed once the minutes are approved."""
+    return meeting.status in (Meeting.Status.IN_PROGRESS, Meeting.Status.CONCLUDED)

@@ -57,7 +57,7 @@ def escalation_contacts(excluded_ids) -> list:
     return []
 
 
-
+def checkers_for(req):
     action = registry.get(req.action)
     excluded = _excluded_ids(req)
     qs = action.eligible_checkers(req).filter(is_active=True).exclude(pk__in=excluded).distinct()

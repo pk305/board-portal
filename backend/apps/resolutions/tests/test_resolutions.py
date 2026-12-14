@@ -235,6 +235,12 @@ class SettingsGuardsTest(ResolutionTestBase):
                      body:"B", method:"CIRCULAR"}){ id } }''', b=str(self.board.id))
         self.assertIn("errors", res)
 
+    def test_duplicate_reference_gets_a_clear_message(self):
+        self.draft(reference="RES/BRD/2026/001")
+        res = self.q(self.chair, '''mutation($b:ID!){ createResolution(data:{boardId:$b, reference:" res/brd/2026/001 ",
+                     title:"T", body:"B"}){ id } }''', b=str(self.board.id))
+        self.assertIn("already used", res["errors"][0]["message"])
+
     def test_wd3_circular_closing_time_limit(self):
         cfg = SystemSettings.load()
         cfg.circular_resolution_max_days = 7

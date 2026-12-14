@@ -30,7 +30,9 @@ from .models import (
 )
 from .approval_actions import APPROVE_MINUTES, PUBLISH_PACK
 from .services import (
+    agenda_editable,
     approve_minutes,
+    attendance_recordable,
     board_chair_users,
     current_board_memberships,
     meeting_papers,
@@ -101,6 +103,12 @@ class Query:
         if status:
             qs = qs.filter(status=status)
         return list(qs[:500])
+
+
+def _assert_agenda_editable(m: Meeting):
+    """MC8: the chair approves the agenda with the pack, so it is fixed once the pack is published (S5)."""
+    if not agenda_editable(m):
+        raise ValidationFailed("The agenda can be changed only before the board pack is published.")
 
 
 @strawberry.type
@@ -189,7 +197,12 @@ class Mutation:
         user = get_user(info)
         m = Meeting.objects.get(pk=data.meeting_id)
         assert_can_manage_board(user, m.board_id)
+        _assert_agenda_editable(m)
         check_choice(data.item_type, AgendaItem.ItemType, "item_type")
+        if data.parent_id and not AgendaItem.objects.filter(pk=data.parent_id, meeting=m, parent__isnull=True).exists():
+            raise ValidationFailed("A sub-item must sit under a top-level item of the same meeting.")
+        if data.presenter_id and not User.objects.filter(pk=data.presenter_id, is_active=True).exists():
+            raise ValidationFailed("The presenter must be an active user.")
         values = strawberry.asdict(data)
         values.pop("meeting_id")
         values["presenter_id"] = values.pop("presenter_id")
@@ -209,6 +222,7 @@ class Mutation:
         user = get_user(info)
         m = Meeting.objects.get(pk=meeting_id)
         assert_can_manage_board(user, m.board_id)
+        _assert_agenda_editable(m)
         with transaction.atomic():
             for idx, item_id in enumerate(ordered_ids):
                 AgendaItem.objects.filter(pk=item_id, meeting=m).update(order=idx)
@@ -252,6 +266,9 @@ class Mutation:
         user = get_user(info)
         m = Meeting.objects.select_related("board").get(pk=meeting_id)
         assert_can_manage_board(user, m.board_id)
+        # W2 step 6: attendance is recorded at the meeting, and is fixed once the minutes are approved.
+        if not attendance_recordable(m):
+            raise ValidationFailed("Attendance is recorded once the meeting is in progress, and until its minutes are approved.")
         from apps.entities.access import voting_members
 
         present = set(map(str, present_user_ids))
@@ -354,6 +371,16 @@ class Mutation:
         user = get_user(info)
         m = Meeting.objects.get(pk=data.meeting_id)
         assert_can_manage_board(user, m.board_id)
+        if m.status == Meeting.Status.CANCELLED:
+            raise ValidationFailed("The meeting was cancelled, so no actions can be raised from it.")
+        # The owner is told about the action and sees its title, so they must be connected to the
+        # meeting: a current seat on the board, or on the meeting's attendance list (need to know).
+        seated = current_board_memberships(m.board_id).filter(user_id=data.owner_id).exists()
+        listed = m.attendance.filter(user_id=data.owner_id).exists()
+        if not User.objects.filter(pk=data.owner_id, is_active=True).exists() or not (seated or listed):
+            raise ValidationFailed("The owner must hold a seat on this board or be on the meeting's attendance list.")
+        if data.agenda_item_id and not AgendaItem.objects.filter(pk=data.agenda_item_id, meeting=m).exists():
+            raise ValidationFailed("The agenda item must belong to this meeting.")
         values = strawberry.asdict(data)
         item = ActionItem.objects.create(
             meeting=m, owner_id=values.pop("owner_id"), agenda_item_id=values.pop("agenda_item_id"),

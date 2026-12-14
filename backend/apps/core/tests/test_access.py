@@ -39,3 +39,54 @@ class SeatBasedAccessTest(TestCase):
         self.assertEqual(visible_boards(self.auditor).count(), 2)
         self.assertIn(self.paper, visible_documents(self.auditor))
         self.assertFalse(can_manage_board(self.auditor, self.other.id))
+
+
+class BoardDirectoryGraphqlTest(TestCase):
+    """The entities query must not list boards or members the viewer has no seat on (S1)."""
+
+    QUERY = "{ entities { name boards { name members { user { email } } committees { name } } } }"
+
+    def setUp(self):
+        import json
+
+        from apps.accounts.models import UserDesignation
+
+        self.json = json
+        entity = Entity.objects.create(name="Demo Holdings", entity_type="HOLDING")
+        self.main = Board.objects.create(entity=entity, name="Main Board")
+        self.audit = Board.objects.create(entity=entity, name="Audit Committee", parent_board=self.main)
+        mk = lambda email, role: User.objects.create_user(email, PW, first_name="X", last_name="Y", role=role)  # noqa: E731
+        self.director = mk("dir@example.com", "DIRECTOR")
+        self.other = mk("other@example.com", "DIRECTOR")
+        self.auditor = mk("aud@example.com", "AUDITOR")
+        self.gcs = mk("gcs@example.com", "COMPANY_SECRETARY")
+        UserDesignation.objects.create(user=self.gcs, code="GROUP_COMPANY_SECRETARY")
+        start = datetime.date(2020, 1, 1)
+        BoardMembership.objects.create(board=self.main, user=self.director, position="MEMBER", start_date=start)
+        BoardMembership.objects.create(board=self.audit, user=self.other, position="MEMBER", start_date=start)
+
+    def boards_seen(self, user):
+        self.client.force_login(user)
+        login = self.client.post("/graphql/", self.json.dumps({"query": 'mutation($e:String!,$p:String!){ login(email:$e, password:$p){ accessToken } }',
+                                                                 "variables": {"e": user.email, "p": PW}}),
+                                 content_type="application/json").json()
+        token = login["data"]["login"]["accessToken"]
+        r = self.client.post("/graphql/", self.json.dumps({"query": self.QUERY}), content_type="application/json",
+                             HTTP_AUTHORIZATION=f"Bearer {token}").json()
+        self.assertNotIn("errors", r)
+        seen = {}
+        for e in r["data"]["entities"]:
+            for b in e["boards"]:
+                seen[b["name"]] = sorted(m["user"]["email"] for m in b["members"])
+                seen[b["name"] + " committees"] = [c["name"] for c in b["committees"]]
+        return seen
+
+    def test_director_sees_only_their_board_and_its_members(self):
+        seen = self.boards_seen(self.director)
+        self.assertEqual(seen, {"Main Board": ["dir@example.com"], "Main Board committees": []})
+
+    def test_auditor_and_group_company_secretary_see_every_board(self):
+        for user in (self.auditor, self.gcs):
+            seen = self.boards_seen(user)
+            self.assertEqual(seen["Audit Committee"], ["other@example.com"])
+            self.assertEqual(seen["Main Board committees"], ["Audit Committee"])

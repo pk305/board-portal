@@ -131,3 +131,50 @@ query Compliance {
     }
   }
 }
+
+query FitAndProper {
+  fitAndProper {
+    id
+    regulator
+    status
+    submittedOn
+    approvedOn
+    nextDueOn
+    notes
+    user {
+      id
+      fullName
+    }
+    entity {
+      id
+      name
+      shortName
+    }
+  }
+}
+
+# Pickers for the administrator forms (obligations, fit-and-proper).
+query ComplianceAdminOptions {
+  entities {
+    id
+    name
+  }
+  users(activeOnly: true) {
+    id
+    fullName
+    email
+  }
+  myBoards {
+    id
+    name
+  }
+}
+
+# Evidence picker: papers the filer can see.
+query EvidenceDocuments {
+  documents {
+    id
+    title
+    docType
+  }
+}

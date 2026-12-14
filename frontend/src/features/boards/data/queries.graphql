@@ -1,0 +1,70 @@
+query BoardDirectory {
+  entities {
+    id
+    name
+    shortName
+    entityTypeLabel
+    regulator
+    licenceNumber
+    licenceExpiry
+    country
+    boards {
+      id
+      name
+      kind
+      kindLabel
+      mandate
+      quorumPercent
+      isActive
+      canProposeMemberChanges
+      parentBoard {
+        id
+        name
+      }
+      pendingAppointments {
+        id
+        actionTitle
+        summary
+        makerName
+        submittedAt
+      }
+      members {
+        id
+        position
+        isVoting
+        startDate
+        endDate
+        appointmentReference
+        user {
+          id
+          fullName
+          email
+        }
+        pendingApprovals {
+          id
+          actionTitle
+          summary
+          makerName
+          submittedAt
+        }
+      }
+    }
+  }
+  entityTypes: listOptions(listName: "ENTITY_TYPE") {
+    code
+    label
+  }
+  committeeKinds: listOptions(listName: "COMMITTEE_KIND") {
+    code
+    label
+  }
+}
+
+# Candidates for an appointment (administrators see every active user).
+query AppointableUsers {
+  users(activeOnly: true) {
+    id
+    fullName
+    email
+  }
+}

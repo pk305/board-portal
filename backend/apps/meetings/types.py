@@ -204,6 +204,18 @@ class MeetingType:
     def can_manage(self, root: Meeting, info: strawberry.Info) -> bool:
         return _can_manage(info, root.board_id)
 
+    @strawberry_django.field(description="Whether the viewer may add, edit, reorder or remove agenda items now (before publication, MC8)")
+    def can_edit_agenda(self, root: Meeting, info: strawberry.Info) -> bool:
+        from .services import agenda_editable
+
+        return _can_manage(info, root.board_id) and agenda_editable(root)
+
+    @strawberry_django.field(description="Whether the viewer may record attendance now (in progress or concluded, W2)")
+    def can_record_attendance(self, root: Meeting, info: strawberry.Info) -> bool:
+        from .services import attendance_recordable
+
+        return _can_manage(info, root.board_id) and attendance_recordable(root)
+
     @strawberry_django.field(description="Statuses the current user may set with updateMeeting (W2)")
     def next_statuses(self, root: Meeting, info: strawberry.Info) -> list[str]:
         if not _can_manage(info, root.board_id):

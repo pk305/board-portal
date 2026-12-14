@@ -28,8 +28,8 @@ mutation DecideGift($id: ID!, $accepted: Boolean!) {
   }
 }
 
-mutation MarkObligationSubmitted($id: ID!, $evidenceNote: String!) {
-  markObligationSubmitted(id: $id, evidenceNote: $evidenceNote) {
+mutation MarkObligationSubmitted($id: ID!, $evidenceNote: String!, $evidenceDocumentId: ID) {
+  markObligationSubmitted(id: $id, evidenceNote: $evidenceNote, evidenceDocumentId: $evidenceDocumentId) {
     id
     status
     canSubmit
@@ -93,6 +93,24 @@ mutation RejectPolicyApproval($id: ID!, $reason: String!) {
 
 mutation RecordGift($data: GiftInput!) {
   recordGift(data: $data) {
+    id
+  }
+}
+
+mutation CreateObligation($data: ObligationInput!) {
+  createObligation(data: $data) {
+    id
+  }
+}
+
+mutation RecordFitAndProper($data: FitAndProperInput!) {
+  recordFitAndProper(data: $data) {
+    id
+  }
+}
+
+mutation UpdateFitAndProper($id: ID!, $data: FitAndProperInput!) {
+  updateFitAndProper(id: $id, data: $data) {
     id
   }
 }

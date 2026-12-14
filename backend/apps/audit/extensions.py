@@ -108,3 +108,4 @@ class AuditMutationsExtension(SchemaExtension):
             actor=user,
             metadata={"operation": ctx.operation_name, "fields": fields, "variables": variables, "errors": errors[:5]},
         )
+ 

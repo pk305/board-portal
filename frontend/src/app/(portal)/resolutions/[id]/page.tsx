@@ -19,8 +19,9 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   CastVoteDocument, CloseVotingDocument, OpenVotingDocument, WithdrawResolutionDocument,
 } from "@/features/resolutions/data/__generated__/mutations.generated";
+import { ApprovalStatusBadge } from "@/features/approvals/components";
 import { ResolutionDetailDocument, type ResolutionDetailQuery } from "@/features/resolutions/data/__generated__/queries.generated";
-import { fmtDateTime, humanize } from "@/lib/format";
+import { fmtDateShort, fmtDateTime, humanize } from "@/lib/format";
 
 export default function ResolutionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -173,18 +174,30 @@ function ManageCard({ r, onDone }: { r: Detail; onDone: () => void }) {
     { key: "close" as const, label: "Close voting", icon: "lock" as const, reason: r.closeBlockedReason, show: r.status === "OPEN" },
     { key: "withdraw" as const, label: "Withdraw", icon: "close" as const, reason: r.withdrawBlockedReason, show: r.status === "DRAFT" || r.status === "OPEN" },
   ].filter((a) => a.show);
-  if (actions.length === 0) return null;
+  const pending = r.pendingApproval;
+  if (actions.length === 0 && !pending) return null;
+  // MC9: the drafter's open or withdraw is a request for a second manager, and needs a reason.
+  const asks = r.needsApproval && (dialog === "open" || dialog === "withdraw");
 
   function confirm() {
-    if (dialog === "open") open({ variables: { id: r.id, closesAt: closesAt ? new Date(closesAt).toISOString() : null } }).catch(() => {});
+    if (dialog === "open") open({ variables: { id: r.id, closesAt: closesAt ? new Date(closesAt).toISOString() : null, reason: text } }).catch(() => {});
     if (dialog === "close") close({ variables: { id: r.id, outcomeNote: text } }).catch(() => {});
     if (dialog === "withdraw") withdraw({ variables: { id: r.id, reason: text } }).catch(() => {});
   }
 
   return (
     <SectionCard title="Manage voting">
+      {pending && (
+        <div className="mb-3 space-y-1 text-xs text-muted-foreground">
+          <ApprovalStatusBadge status="PENDING" />
+          <p>{pending.actionTitle}: sent by {pending.makerName}, {fmtDateShort(pending.submittedAt)}. <a className="underline" href={`/approvals/${pending.id}`}>View request</a></p>
+        </div>
+      )}
+      {r.needsApproval && !pending && actions.length > 0 && (
+        <p className="mb-3 text-xs text-muted-foreground">You drafted this resolution, so opening or withdrawing it goes to the chair or another board manager for approval (MC9).</p>
+      )}
       <div className="space-y-3">
-        {actions.map((a) => (
+        {!pending && actions.map((a) => (
           <div key={a.key}>
             <Button variant={a.key === "withdraw" ? "outline" : "brand"} className="w-full" disabled={!!a.reason} onClick={() => setDialog(a.key)}
               aria-describedby={a.reason ? `reason-${a.key}` : undefined}>
@@ -192,6 +205,11 @@ function ManageCard({ r, onDone }: { r: Detail; onDone: () => void }) {
             </Button>
             {a.reason && <p id={`reason-${a.key}`} className="mt-1 text-xs text-muted-foreground">{a.reason}</p>}
           </div>
+        ))}
+        {pending && r.status === "OPEN" && actions.filter((a) => a.key === "close").map((a) => (
+          <Button key={a.key} variant="brand" className="w-full" disabled={!!a.reason} onClick={() => setDialog(a.key)}>
+            <Icon name={a.icon} className="h-4 w-4" />{a.label}
+          </Button>
         ))}
       </div>
       <AlertDialog open={dialog !== null} onOpenChange={(o) => !busy && !o && setDialog(null)}>
@@ -201,7 +219,9 @@ function ManageCard({ r, onDone }: { r: Detail; onDone: () => void }) {
               {dialog === "open" ? `Open voting on ${r.reference}` : dialog === "close" ? `Close voting on ${r.reference}` : `Withdraw ${r.reference}`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {dialog === "open" && "Eligible voters are fixed now and notified. Members who are recused or join later cannot vote."}
+              {dialog === "open" && (asks
+                ? "Your request goes to the chair or another board manager. Voting opens, and eligible voters are fixed, when they approve it."
+                : "Eligible voters are fixed now and notified. Members who are recused or join later cannot vote.")}
               {dialog === "close" && "The portal applies the threshold, records the result and notifies the board."}
               {dialog === "withdraw" && "A reason is required and is recorded on the resolution."}
             </AlertDialogDescription>
@@ -210,6 +230,9 @@ function ManageCard({ r, onDone }: { r: Detail; onDone: () => void }) {
             <Field label={r.method === "CIRCULAR" ? "Closes (optional; defaults to the longest allowed period)" : "Closes (optional)"}>
               <Input type="datetime-local" value={closesAt} onChange={(e) => setClosesAt(e.target.value)} />
             </Field>
+          )}
+          {dialog === "open" && asks && (
+            <Textarea className="h-20" aria-label="Reason (the checker sees this)" placeholder="Reason (the checker sees this)" value={text} onChange={(e) => setText(e.target.value)} />
           )}
           {dialog === "close" && (
             <Textarea className="h-20" aria-label="Outcome note" placeholder="Optional outcome note" value={text} onChange={(e) => setText(e.target.value)} />
@@ -220,8 +243,8 @@ function ManageCard({ r, onDone }: { r: Detail; onDone: () => void }) {
           <ErrorNote error={err} />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={busy || (dialog === "withdraw" && !text.trim())} onClick={(e) => { e.preventDefault(); confirm(); }}>
-              {busy ? "Working…" : "Confirm"}
+            <AlertDialogAction disabled={busy || ((dialog === "withdraw" || asks) && !text.trim())} onClick={(e) => { e.preventDefault(); confirm(); }}>
+              {busy ? "Working…" : asks ? "Submit for approval" : "Confirm"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

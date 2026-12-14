@@ -36,11 +36,15 @@ class GovernanceFlowTest(TestCase):
         entity_id = r["data"]["createEntity"]["id"]
         r = gql(self.client, 'mutation($e:ID!){ createBoard(data:{entityId:$e, name:"Main Board"}){ id } }', {"e": entity_id}, sec)
         board_id = r["data"]["createBoard"]["id"]
-        # The company secretary manages only boards they serve (document 02 "User roles").
+        # Appointments are MC3 maker-checker requests (covered in apps.approvals tests); seed the
+        # seats directly so this test stays on the meeting flow. The company secretary manages only
+        # boards they serve (document 02 "User roles").
+        import datetime
+
+        from apps.entities.models import BoardMembership
+
         for u, pos in ((self.sec, "SECRETARY"), (self.d1, "CHAIR"), (self.d2, "MEMBER")):
-            r = gql(self.client, 'mutation($b:ID!,$u:ID!,$p:String!){ appointMember(boardId:$b,userId:$u,position:$p){ id } }',
-                    {"b": board_id, "u": str(u.id), "p": pos}, sec)
-            self.assertNotIn("errors", r, r)
+            BoardMembership.objects.create(board_id=board_id, user=u, position=pos, start_date=datetime.date(2020, 1, 1))
 
         r = gql(self.client, '''mutation($b:ID!){ createMeeting(data:{boardId:$b,title:"Q4 Board",
                 startsAt:"2030-01-10T09:00:00+03:00", endsAt:"2030-01-10T12:00:00+03:00"}){ id attendance{ user{ email } } } }''',

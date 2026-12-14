@@ -69,6 +69,9 @@ export const NAV_GROUPS: NavGroup[] = [
           { title: "Regulatory obligations", url: "/compliance#obligations" },
           { title: "Policy attestations", url: "/compliance#policies" },
           { title: "Conflicts of interest", url: "/compliance#conflicts" },
+          { title: "Training & CPD", url: "/compliance#training" },
+          { title: "Fit and proper", url: "/compliance#fit-and-proper" },
+          { title: "Gifts & hospitality", url: "/compliance#gifts" },
         ],
       },
       { title: "Evaluations", url: "/evaluations", icon: "star", roles: ["SUPER_ADMIN", "COMPANY_SECRETARY", "CHAIR", "DIRECTOR"] },
@@ -77,7 +80,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: "Administration",
     items: [
-      { title: "Users & boards", url: "/admin/users", icon: "group", roles: SECRETARIAT },
+      { title: "Users", url: "/admin/users", icon: "group", roles: SECRETARIAT },
+      // M02: entities, boards and seats (MC3). Auditors read every board.
+      { title: "Boards & committees", url: "/admin/boards", icon: "verified_user", roles: [...SECRETARIAT, "AUDITOR"] },
       { title: "Audit trail", url: "/audit", icon: "receipt_long", roles: ["SUPER_ADMIN", "COMPANY_SECRETARY", "AUDITOR"] },
       { title: "System settings", url: "/admin/settings", icon: "settings", roles: SECRETARIAT },
     ],

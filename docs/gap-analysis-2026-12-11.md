@@ -133,6 +133,17 @@ Roles; seat-based board access; classifications; soft delete; password, lockout,
 - Held for approval through that service: MC1, MC2, MC3, MC5 (including routing to the Group Company Secretary when the chair drafted the minutes), MC6, MC7, MC8, MC9. Checked in place by their own modules: MC4, MC10, MC11, MC12 (compliance), MC13, MC14 (risk); these appear in the same approvals inbox and escalate the same way.
 - Screens: approvals inbox and request page; user administration submits MC1 and MC2; meetings, documents, resolutions, compliance and risk pages carry the maker and checker buttons, including sending minutes for escalated approval, recording gifts (MC11), and recording KRI readings and capital positions as drafts (MC13).
 
-**Still open from phase 5:** the maker side of MC3 (appoint, change, retire members) has no screen until the entities and boards screens exist (phase 6).
 
-**Next:** the missing screens and accessibility and performance tests (phase 6).
+**Phase 6 (missing screens), started 14 December 2026**
+- Security fix found on the way: the `entities` query listed every board, committee and member (with email) to any signed-in user. Boards, committees and seats are now shown only to people with a seat, auditors and the Group Company Secretary (S1). Test: `apps/core/tests/test_access.py`.
+- Boards & committees page (`/admin/boards`): entities, boards and committees, current seats; create entity and board; appoint, change seat and retire as MC3 requests. This completes phase 5.
+- Meeting page: agenda builder (add, edit, sub-items, reorder, remove) while the agenda is a draft; attendance recording with guests and a live quorum count (M03-R3, R5).
+- Rules tightened with it: the agenda is fixed once the pack is published, as the chair approved it with the pack (MC8); attendance is recorded only while the meeting is in progress or concluded (W2 step 6); a sub-item must sit under an item of the same meeting.
+- Repaired: commit 8be28ee (comment removal) also deleted the `def checkers_for(req):` line in `apps/approvals/services.py`, which broke every maker-checker submission and decision.
+
+- Resolutions: "New resolution" form (board, reference, text, category, type, method, meeting and agenda item, secret ballot, supporting papers). Fixed: a drafter pressing "Open voting" got an error because no reason was sent for the MC9 request; the page now asks for a reason and shows requests awaiting approval. Duplicate references get a clear message.
+- Meeting actions: raise actions from the meeting page. The owner must hold a seat or be on the attendance list, the agenda item must belong to the meeting, and cancelled meetings take no actions.
+
+- Compliance: "Add obligation" form (administrators; entity and owner checked on the server); evidence picker when marking a filing submitted; fit-and-proper register with record and update (new mutations, administrators only, audited; notes shown only to administrators and the person). Training already had its screen.
+
+**Still to do in phase 6:** evaluation cycles and results, risk/KRI maintenance, read receipts, versions, archive and legal hold, disposal list; accessibility and performance tests.

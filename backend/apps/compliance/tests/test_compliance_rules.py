@@ -224,3 +224,50 @@ class GiftTest(ComplianceTestBase):
         self.assertEqual((g.accepted, g.approved_by), (False, self.cosec2))
         self.assertIn("errors", self.gql(self.cosec2, DECIDE_GIFT, {"id": str(g.id), "a": True}))  # already decided
         self.assertTrue(AuditLog.objects.filter(action="GIFT_DECLINED").exists())
+
+
+class FitAndProperAndObligationAdminTest(ComplianceTestBase):
+    RECORD = """mutation($d:FitAndProperInput!){ recordFitAndProper(data:$d){ id status notes user{ email } } }"""
+    LIST = "{ fitAndProper { id status notes user{ email } } }"
+
+    def data(self, **kw):
+        d = {"userId": str(self.director.id), "entityId": str(self.entity.id), "regulator": "IRA", "status": "SUBMITTED",
+             "submittedOn": "2026-10-01", "notes": "Police clearance pending"}
+        d.update(kw)
+        return d
+
+    def test_admin_records_and_updates_with_audit(self):
+        r = self.gql(self.cosec, self.RECORD, {"d": self.data()})
+        self.assertNotIn("errors", r, r)
+        fid = r["data"]["recordFitAndProper"]["id"]
+        upd = self.gql(self.cosec, """mutation($id:ID!,$d:FitAndProperInput!){ updateFitAndProper(id:$id, data:$d){ status approvedOn } }""",
+                       {"id": fid, "d": self.data(status="APPROVED", approvedOn="2026-11-15", nextDueOn="2027-11-15")})
+        self.assertEqual(upd["data"]["updateFitAndProper"], {"status": "APPROVED", "approvedOn": "2026-11-15"})
+        self.assertTrue(AuditLog.objects.filter(action="FIT_AND_PROPER_UPDATED").exists())
+        # The person sees their own record and its notes; another director sees nothing.
+        mine = self.gql(self.director, self.LIST)["data"]["fitAndProper"]
+        self.assertEqual([(m["user"]["email"], m["notes"]) for m in mine], [("dir@example.com", "Police clearance pending")])
+        self.assertEqual(self.gql(self.outsider, self.LIST)["data"]["fitAndProper"], [])
+        # A chair reads the register but not the notes.
+        self.assertEqual(self.gql(self.chair, self.LIST)["data"]["fitAndProper"][0]["notes"], "")
+
+    def test_validation_and_permissions(self):
+        self.assertIn("errors", self.gql(self.director, self.RECORD, {"d": self.data()}))
+        r = self.gql(self.cosec, self.RECORD, {"d": self.data(status="APPROVED")})
+        self.assertIn("approved", r["errors"][0]["message"])
+        r = self.gql(self.cosec, self.RECORD, {"d": self.data(submittedOn="2026-10-01", approvedOn="2026-09-01", status="APPROVED")})
+        self.assertIn("before the submission", r["errors"][0]["message"])
+        self.outsider.is_active = False
+        self.outsider.save()
+        r = self.gql(self.cosec, self.RECORD, {"d": self.data(userId=str(self.outsider.id))})
+        self.assertIn("active user", r["errors"][0]["message"])
+
+    def test_obligation_owner_must_be_active(self):
+        q = """mutation($e:ID!,$o:ID){ createObligation(data:{entityId:$e, regulator:"IRA", title:"Q1 return",
+               dueDate:"2027-04-30", ownerId:$o}){ id owner{ email } } }"""
+        self.outsider.is_active = False
+        self.outsider.save()
+        r = self.gql(self.cosec, q, {"e": str(self.entity.id), "o": str(self.outsider.id)})
+        self.assertIn("active user", r["errors"][0]["message"])
+        r = self.gql(self.cosec, q, {"e": str(self.entity.id), "o": str(self.director.id)})
+        self.assertEqual(r["data"]["createObligation"]["owner"]["email"], "dir@example.com")

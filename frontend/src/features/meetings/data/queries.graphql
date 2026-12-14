@@ -41,6 +41,8 @@ query MeetingDetail($id: ID!) {
     latePackPolicy
     canManage
     canPublishPack
+    canEditAgenda
+    canRecordAttendance
     nextStatuses
     quorumConfirmed
     myRsvp
@@ -48,9 +50,19 @@ query MeetingDetail($id: ID!) {
       id
       name
       quorumPercent
+      members {
+        id
+        position
+        isVoting
+        user {
+          id
+          fullName
+        }
+      }
     }
     agenda {
       id
+      order
       number
       title
       description
@@ -77,9 +89,17 @@ query MeetingDetail($id: ID!) {
       }
       children {
         id
+        order
         number
         title
+        description
         itemType
+        durationMinutes
+        isConfidential
+        presenter {
+          id
+          fullName
+        }
       }
     }
     attendance {
@@ -88,6 +108,7 @@ query MeetingDetail($id: ID!) {
       mode
       attended
       apologyNote
+      isGuest
       user {
         id
         fullName

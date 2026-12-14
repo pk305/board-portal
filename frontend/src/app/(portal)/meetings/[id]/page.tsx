@@ -25,6 +25,9 @@ import { getAccessToken } from "@/lib/auth/session";
 import { useRuntimeConfig } from "@/lib/runtime-config/client";
 import { fmtDate, fmtTime, humanize } from "@/lib/format";
 
+import { AgendaItemControls, AgendaItemDialog, type EditableItem } from "./AgendaEditor";
+import { AttendanceRecorder } from "./AttendanceRecorder";
+import { NewActionItem } from "./NewActionItem";
 import { UploadPaper } from "./UploadPaper";
 import { Icon, type IconName } from "@/components/icons/Icon";
 
@@ -47,6 +50,7 @@ export default function MeetingDetailPage({ params }: { params: Promise<{ id: st
   const { data, loading, error, refetch } = useQuery(MeetingDetailDocument, { variables: { id } });
   const [rsvp] = useMutation(RsvpDocument, { onCompleted: () => refetch() });
   const [setStatus, statusState] = useMutation(UpdateMeetingStatusDocument, { onCompleted: () => refetch() });
+  const [editing, setEditing] = useState<{ item?: EditableItem; parentId?: string | null } | null>(null);
 
   if (loading && !data) return <Spinner />;
   if (error) return <ErrorNote error={error} />;
@@ -116,12 +120,27 @@ export default function MeetingDetailPage({ params }: { params: Promise<{ id: st
 
       <TabsContent value="agenda">
         <div className="space-y-3">
+          {m.canEditAgenda && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">The agenda can be changed until the board pack is published; the chair approves it with the pack.</p>
+              <Button size="sm" variant="outline" onClick={() => setEditing({})}>Add agenda item</Button>
+            </div>
+          )}
+          {canManage && !m.canEditAgenda && m.agenda.length > 0 && (
+            <p className="text-xs text-muted-foreground">The agenda is fixed: it was approved with the board pack.</p>
+          )}
           {m.agenda.length === 0 && <EmptyState>No agenda yet.</EmptyState>}
           {m.agenda.map((item) => (
             <SectionCard key={item.id}>
               <div className="flex items-start gap-4">
                 <span className="w-8 shrink-0 text-lg font-extrabold text-brand">{item.number}</span>
                 <div className="min-w-0 flex-1">
+                  {m.canEditAgenda && (
+                    <div className="float-right ml-2">
+                      <AgendaItemControls meetingId={m.id} item={item} siblings={m.agenda} onChanged={() => refetch()}
+                        onEdit={() => setEditing({ item })} onAddChild={() => setEditing({ parentId: item.id })} />
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold">{item.title}</h3>
                     <StatusBadge value={item.itemType} label={humanize(item.itemType)} />
@@ -140,6 +159,25 @@ export default function MeetingDetailPage({ params }: { params: Promise<{ id: st
                       </li>
                     ))}
                   </ul>
+                  {item.children.length > 0 && (
+                    <ul className="mt-3 space-y-2 border-l pl-4">
+                      {item.children.map((c) => (
+                        <li key={c.id} className="flex flex-wrap items-start justify-between gap-2 text-sm">
+                          <span>
+                            <span className="mr-2 font-bold text-brand">{c.number}</span>{c.title}
+                            {c.isConfidential && <StatusBadge value="RESTRICTED" label="Confidential" />}
+                            <span className="block text-xs text-muted-foreground">
+                              {humanize(c.itemType)} · {c.durationMinutes} min{c.presenter ? ` · ${c.presenter.fullName}` : ""}
+                            </span>
+                          </span>
+                          {m.canEditAgenda && (
+                            <AgendaItemControls meetingId={m.id} item={c} siblings={item.children} onChanged={() => refetch()}
+                              onEdit={() => setEditing({ item: c, parentId: item.id })} />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {canManage && <UploadPaper meetingId={m.id} agendaItemId={item.id} onDone={() => refetch()} />}
                 </div>
               </div>
@@ -149,6 +187,7 @@ export default function MeetingDetailPage({ params }: { params: Promise<{ id: st
       </TabsContent>
 
       <TabsContent value="attendance">
+        {m.canRecordAttendance ? <AttendanceRecorder key={m.attendance.map((a) => `${a.user.id}:${a.attended}`).join()} meeting={m} onDone={() => refetch()} /> : (
         <SectionCard title={`Quorum ${m.board.quorumPercent}% · ${m.quorumConfirmed ? "confirmed" : "not yet confirmed"}`}>
           <Table>
             <TableHeader><TableRow><TableHead>Member</TableHead><TableHead>RSVP</TableHead><TableHead>Mode</TableHead><TableHead>Attended</TableHead><TableHead>Apology</TableHead></TableRow></TableHeader>
@@ -164,7 +203,11 @@ export default function MeetingDetailPage({ params }: { params: Promise<{ id: st
               ))}
             </TableBody>
           </Table>
+          {canManage && (m.status === "DRAFT" || m.status === "SCHEDULED" || m.status === "PACK_PUBLISHED") && (
+            <p className="mt-3 text-xs text-muted-foreground">Attendance is recorded once the meeting is open.</p>
+          )}
         </SectionCard>
+        )}
       </TabsContent>
 
       <TabsContent value="minutes">
@@ -172,6 +215,8 @@ export default function MeetingDetailPage({ params }: { params: Promise<{ id: st
       </TabsContent>
 
       <TabsContent value="actions">
+        {canManage && m.status !== "CANCELLED" && <NewActionItem meeting={m} onDone={() => refetch()} />}
+        {m.actionItems.length === 0 && <EmptyState>No actions recorded for this meeting.</EmptyState>}
         <Table>
           <TableHeader><TableRow><TableHead>Action</TableHead><TableHead>Owner</TableHead><TableHead>Due</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
           <TableBody>
@@ -183,6 +228,10 @@ export default function MeetingDetailPage({ params }: { params: Promise<{ id: st
       </TabsContent>
       </Tabs>
 
+      {editing && (
+        <AgendaItemDialog meeting={m} item={editing.item} parentId={editing.parentId} onClose={() => setEditing(null)}
+          onDone={() => { setEditing(null); refetch(); }} />
+      )}
       {viewing && <DocumentViewer documentId={viewing.id} versionId={viewing.versionId} title={viewing.title} allowDownload={viewing.allowDownload} onClose={() => { setViewing(null); refetch(); }} />}
     </>
   );

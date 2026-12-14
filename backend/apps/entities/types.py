@@ -20,6 +20,34 @@ def _sees_seat_changes(info: strawberry.Info, board_id) -> bool:
     return can_manage_board(user, board_id) or may_propose_member_changes(user, board_id)
 
 
+def _directory_ids(info: strawberry.Info):
+    """Boards whose name, committees and members the viewer may list (S1, document 02 "User roles").
+
+    Access follows seats; auditors see every board. Group Company Secretary designation
+    holders also see every board because they propose seat changes on any of them (MC3).
+    None means every board.
+    """
+    from apps.accounts.designations import Designation, has_designation
+
+    from .access import visible_boards
+
+    cache = info.context.__dict__.setdefault("_board_directory_ids", {})
+    user = info.context.request.user
+    if user.pk not in cache:
+        if not getattr(user, "is_authenticated", False):
+            cache[user.pk] = set()
+        elif has_designation(user, Designation.GROUP_COMPANY_SECRETARY):
+            cache[user.pk] = None
+        else:
+            cache[user.pk] = set(visible_boards(user).values_list("id", flat=True))
+    return cache[user.pk]
+
+
+def _in_directory(info: strawberry.Info, boards) -> list:
+    ids = _directory_ids(info)
+    return [b for b in boards if ids is None or b.pk in ids]
+
+
 @strawberry_django.type(Entity)
 class EntityType:
     id: auto
@@ -36,7 +64,10 @@ class EntityType:
     ownership_percent: auto
     is_active: auto
     parent: "EntityType | None"
-    boards: list["BoardType"]
+
+    @strawberry_django.field(description="Boards of this entity the viewer may see (seats; auditors and the Group Company Secretary see all)")
+    def boards(self, root: Entity, info: strawberry.Info) -> list["BoardType"]:
+        return _in_directory(info, root.boards.all())
 
     @strawberry_django.field(only=["entity_type"])
     def entity_type_label(self, root: Entity) -> str:
@@ -80,15 +111,26 @@ class BoardType:
     is_active: auto
     entity: EntityType
     parent_board: "BoardType | None"
-    committees: list["BoardType"]
+
+    @strawberry_django.field(description="Committees of this board the viewer may see")
+    def committees(self, root: Board, info: strawberry.Info) -> list["BoardType"]:
+        return _in_directory(info, root.committees.all())
 
     @strawberry_django.field(only=["kind"])
     def kind_label(self, root: Board) -> str:
         return ListOption.label_for(ListOption.ListName.COMMITTEE_KIND, root.kind)
 
-    @strawberry_django.field
-    def members(self, root: Board) -> list[BoardMembershipType]:
+    @strawberry_django.field(description="Current seats; empty unless the viewer may see this board")
+    def members(self, root: Board, info: strawberry.Info) -> list[BoardMembershipType]:
+        if not _in_directory(info, [root]):
+            return []
         return [m for m in root.memberships.select_related("user") if m.is_current]
+
+    @strawberry_django.field(description="Whether the viewer holds the chair or secretary seat (manages the board)")
+    def can_manage(self, root: Board, info: strawberry.Info) -> bool:
+        from .access import can_manage_board
+
+        return can_manage_board(info.context.request.user, root.pk)
 
     @strawberry_django.field(description="Whether the viewer may propose appointments, seat changes and retirements (MC3)")
     def can_propose_member_changes(self, root: Board, info: strawberry.Info) -> bool:

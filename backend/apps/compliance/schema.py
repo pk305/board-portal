@@ -214,6 +214,43 @@ class FitAndProperType:
     user: UserType
     entity: EntityType
 
+    @strawberry_django.field(only=["notes", "user_id"], description="Administrators and the person assessed only")
+    def notes(self, root: FitAndProperAssessment, info: Info) -> str:
+        viewer = info.context.request.user
+        return root.notes if (viewer.pk == root.user_id or viewer.role in Role.ADMINS) else ""
+
+
+@strawberry.input
+class FitAndProperInput:
+    user_id: strawberry.ID
+    entity_id: strawberry.ID
+    regulator: str = "IRA"
+    status: str = "PENDING"
+    submitted_on: date | None = None
+    approved_on: date | None = None
+    next_due_on: date | None = None
+    notes: str = ""
+
+
+def _fit_and_proper_values(data: "FitAndProperInput") -> dict:
+    from apps.accounts.models import User
+    from apps.entities.models import Entity
+
+    check_choice(data.status, FitAndProperAssessment.Status, "status")
+    if not User.objects.filter(pk=data.user_id, is_active=True).exists():
+        raise ValidationFailed("Choose an active user.")
+    if not Entity.objects.filter(pk=data.entity_id, is_active=True).exists():
+        raise ValidationFailed("Choose an active entity.")
+    if not data.regulator.strip():
+        raise ValidationFailed("Give the regulator, e.g. IRA.")
+    if data.status == FitAndProperAssessment.Status.APPROVED and not data.approved_on:
+        raise ValidationFailed("Give the date the regulator approved the person.")
+    if data.submitted_on and data.approved_on and data.approved_on < data.submitted_on:
+        raise ValidationFailed("The approval date cannot be before the submission date.")
+    v = strawberry.asdict(data)
+    v["regulator"] = v["regulator"].strip()
+    return v
+
 
 @strawberry.type
 class ComplianceSummary:
@@ -380,10 +417,40 @@ class Query:
 
 @strawberry.type
 class Mutation:
+    @strawberry.mutation(permission_classes=[IsAdmin], description="Record a director's or key person's fit-and-proper status (M08)")
+    def record_fit_and_proper(self, info: Info, data: FitAndProperInput) -> FitAndProperType:
+        user = get_user(info)
+        v = _fit_and_proper_values(data)
+        fp = FitAndProperAssessment.objects.create(user_id=v.pop("user_id"), entity_id=v.pop("entity_id"), created_by=user, **v)
+        log_event("FIT_AND_PROPER_RECORDED", actor=user, obj=fp, metadata={"status": fp.status, "subject": str(fp.user_id)})
+        return fp
+
+    @strawberry.mutation(permission_classes=[IsAdmin])
+    def update_fit_and_proper(self, info: Info, id: strawberry.ID, data: FitAndProperInput) -> FitAndProperType:
+        user = get_user(info)
+        fp = FitAndProperAssessment.objects.get(pk=id)
+        v = _fit_and_proper_values(data)
+        before = fp.status
+        fp.user_id, fp.entity_id = v.pop("user_id"), v.pop("entity_id")
+        for k, val in v.items():
+            setattr(fp, k, val)
+        fp.save()
+        log_event("FIT_AND_PROPER_UPDATED", actor=user, obj=fp, metadata={"from": before, "to": fp.status, "subject": str(fp.user_id)})
+        return fp
+
     @strawberry.mutation(permission_classes=[IsAdmin])
     def create_obligation(self, info: Info, data: ObligationInput) -> RegulatoryObligationType:
         user = get_user(info)
         check_choice(data.frequency, RegulatoryObligation.Frequency, "frequency")
+        from apps.accounts.models import User
+        from apps.entities.models import Entity
+
+        if not Entity.objects.filter(pk=data.entity_id, is_active=True).exists():
+            raise ValidationFailed("Choose an active entity.")
+        if data.owner_id and not User.objects.filter(pk=data.owner_id, is_active=True).exists():
+            raise ValidationFailed("The owner must be an active user.")
+        if not data.title.strip() or not data.regulator.strip():
+            raise ValidationFailed("Give the filing a title and a regulator.")
         v = strawberry.asdict(data)
         if data.oversight_board_id:
             from apps.entities.models import Board

@@ -324,6 +324,9 @@ class AgendaTest(MeetingTestBase):
         self.assertEqual(children, ["Open child"])
 
     def test_reorder_is_audited(self):
+        # Before publication (afterwards the agenda is fixed, see test_agenda_fixed_after_publication).
+        self.m.status, self.m.pack_published_at = Meeting.Status.SCHEDULED, None
+        self.m.save(update_fields=["status", "pack_published_at"])
         ids = [str(self.conflicted.id), str(self.secret.id), str(self.open.id)]
         self.ok("mutation($m:ID!,$ids:[ID!]!){ reorderAgenda(meetingId:$m, orderedIds:$ids){ id } }",
                 {"m": str(self.m.id), "ids": ids}, self.sec)
@@ -342,6 +345,29 @@ class AgendaTest(MeetingTestBase):
         self.assertTrue(AuditLog.objects.filter(action="AGENDA_ITEM_DELETED").exists())
 
 
+    def test_agenda_fixed_after_publication(self):
+        """MC8: the chair approved the agenda with the pack, so nobody may change it afterwards."""
+        upsert = 'mutation($m:ID!,$id:ID){ upsertAgendaItem(id:$id, data:{meetingId:$m, title:"Changed"}){ id } }'
+        self.assertIn("before the board pack is published", self.err(upsert, {"m": str(self.m.id), "id": str(self.open.id)}, self.sec))
+        self.assertIn("before the board pack is published", self.err(upsert, {"m": str(self.m.id)}, self.sec))
+        reorder = "mutation($m:ID!,$ids:[ID!]!){ reorderAgenda(meetingId:$m, orderedIds:$ids){ id } }"
+        self.assertIn("before the board pack is published",
+                      self.err(reorder, {"m": str(self.m.id), "ids": [str(self.conflicted.id), str(self.open.id)]}, self.sec))
+        self.open.refresh_from_db()
+        self.assertEqual((self.open.title, self.open.order), ("Open item", 0))
+        flags = "query($id:ID!){ meeting(id:$id){ canEditAgenda } }"
+        self.assertFalse(self.ok(flags, {"id": str(self.m.id)}, self.sec)["meeting"]["canEditAgenda"])
+        draft = self.meeting(status=Meeting.Status.SCHEDULED)
+        self.assertTrue(self.ok(flags, {"id": str(draft.id)}, self.sec)["meeting"]["canEditAgenda"])
+        self.assertFalse(self.ok(flags, {"id": str(draft.id)}, self.d1)["meeting"]["canEditAgenda"])
+
+    def test_sub_item_parent_must_be_in_same_meeting(self):
+        draft = self.meeting(status=Meeting.Status.SCHEDULED)
+        q = 'mutation($m:ID!,$p:ID){ upsertAgendaItem(data:{meetingId:$m, title:"Child", parentId:$p}){ id } }'
+        self.assertIn("same meeting", self.err(q, {"m": str(draft.id), "p": str(self.open.id)}, self.sec))
+        top = AgendaItem.objects.create(meeting=draft, title="Top")
+        self.ok(q, {"m": str(draft.id), "p": str(top.id)}, self.sec)
+
 class AttendanceTest(MeetingTestBase):
     def test_missing_rows_created_and_quorum_counts_voters(self):
         m = self.meeting(status=Meeting.Status.IN_PROGRESS)  # created directly: no invitation rows
@@ -356,6 +382,45 @@ class AttendanceTest(MeetingTestBase):
         self.assertFalse(Attendance.objects.get(meeting=m, user=outsider).attended)
         self.assertEqual(Attendance.objects.filter(meeting=m, user=self.chair).count(), 1)
 
+    def test_recorded_only_at_or_after_the_meeting(self):
+        q = "mutation($m:ID!,$p:[ID!]!){ recordAttendance(meetingId:$m, presentUserIds:$p){ quorumConfirmed } }"
+        for status in (Meeting.Status.SCHEDULED, Meeting.Status.PACK_PUBLISHED, Meeting.Status.MINUTES_APPROVED, Meeting.Status.CANCELLED):
+            m = self.meeting(status=status)
+            self.assertIn("in progress", self.err(q, {"m": str(m.id), "p": [str(self.chair.id)]}, self.sec))
+            self.assertFalse(Attendance.objects.filter(meeting=m, attended=True).exists())
+        m = self.meeting(status=Meeting.Status.CONCLUDED, days_ahead=-1)
+        self.ok(q, {"m": str(m.id), "p": [str(self.chair.id)]}, self.sec)
+
+
+class ActionItemTest(MeetingTestBase):
+    Q = """mutation($m:ID!,$o:ID!,$a:ID){ createActionItem(data:{meetingId:$m, title:"Send the IRA return",
+           ownerId:$o, dueDate:"2030-02-01", agendaItemId:$a}){ id owner{ email } } }"""
+
+    def setUp(self):
+        super().setUp()
+        self.m = self.meeting(status=Meeting.Status.CONCLUDED, days_ahead=-1)
+        self.item = AgendaItem.objects.create(meeting=self.m, title="Regulatory returns")
+
+    def test_owner_must_be_seated_or_on_the_attendance_list(self):
+        d = self.ok(self.Q, {"m": str(self.m.id), "o": str(self.d1.id), "a": str(self.item.id)}, self.sec)
+        self.assertEqual(d["createActionItem"]["owner"]["email"], "dirone@example.com")
+        self.assertTrue(Notification.objects.filter(user=self.d1, kind="ACTION_ITEM").exists())
+        outsider = User.objects.create_user("cfo@example.com", PW, first_name="C", last_name="Fo", role="EXECUTIVE")
+        for owner in (outsider, self.former):
+            self.assertIn("seat on this board", self.err(self.Q, {"m": str(self.m.id), "o": str(owner.id)}, self.sec))
+        # A guest who attended may own an action.
+        Attendance.objects.create(meeting=self.m, user=outsider, is_guest=True, attended=True)
+        self.ok(self.Q, {"m": str(self.m.id), "o": str(outsider.id)}, self.sec)
+
+    def test_agenda_item_from_another_meeting_or_cancelled_meeting_refused(self):
+        other = AgendaItem.objects.create(meeting=self.meeting(), title="Elsewhere")
+        self.assertIn("belong to this meeting",
+                      self.err(self.Q, {"m": str(self.m.id), "o": str(self.d1.id), "a": str(other.id)}, self.sec))
+        cancelled = self.meeting(status=Meeting.Status.CANCELLED)
+        self.assertIn("cancelled", self.err(self.Q, {"m": str(cancelled.id), "o": str(self.d1.id)}, self.sec))
+
+    def test_only_board_managers_create(self):
+        self.assertIn("errors", self.gql(self.Q, {"m": str(self.m.id), "o": str(self.d2.id)}, self.d1))
 
 class MinutesTest(MeetingTestBase):
     def setUp(self):

@@ -6,8 +6,8 @@ mutation CastVote($resolutionId: ID!, $choice: String!, $comment: String! = "") 
   }
 }
 
-mutation OpenVoting($id: ID!, $closesAt: DateTime) {
-  openVoting(id: $id, closesAt: $closesAt) {
+mutation OpenVoting($id: ID!, $closesAt: DateTime, $reason: String! = "") {
+  openVoting(id: $id, closesAt: $closesAt, reason: $reason) {
     id
     status
   }
@@ -24,5 +24,11 @@ mutation WithdrawResolution($id: ID!, $reason: String!) {
   withdrawResolution(id: $id, reason: $reason) {
     id
     status
+  }
+}
+
+mutation CreateResolution($data: ResolutionInput!) {
+  createResolution(data: $data) {
+    id
   }
 }

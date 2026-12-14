@@ -26,11 +26,15 @@ import {
   UpdateTrainingDocument,
   VerifyTrainingDocument,
 } from "@/features/compliance/data/__generated__/mutations.generated";
-import { ComplianceDocument } from "@/features/compliance/data/__generated__/queries.generated";
+import { ComplianceDocument, EvidenceDocumentsDocument } from "@/features/compliance/data/__generated__/queries.generated";
+import { FitAndProperSection, NewObligationDialog } from "@/features/compliance/ComplianceAdmin";
+import { useAuth } from "@/lib/auth/AuthProvider";
 import { ApprovalNote, CheckButtons, CheckDialog, type CheckMode } from "@/features/risk/MakerChecker";
 import { useHashScroll } from "@/hooks/use-hash-scroll";
 import { fmtDate, fmtDateShort, fmtDateTime, humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+const NO_DOC = "__none";
 
 export default function CompliancePage() {
   const { data, loading, error, refetch } = useQuery(ComplianceDocument);
@@ -41,7 +45,12 @@ export default function CompliancePage() {
   const [decideGift, giftState] = useMutation(DecideGiftDocument, { onCompleted: () => refetch() });
   const [markSubmitted, submitState] = useMutation(MarkObligationSubmittedDocument, { onCompleted: () => { refetch(); setFiling(null); } });
   const [confirmEvidence, confirmState] = useMutation(ConfirmObligationEvidenceDocument, { onCompleted: () => refetch() });
-  const [filing, setFiling] = useState<{ id: string; note: string } | null>(null);
+  const [filing, setFiling] = useState<{ id: string; note: string; docId: string } | null>(null);
+  // Evidence picker (M08, W7 step 4): any paper the filer can see, fetched when a filing is being marked.
+  const evidence = useQuery(EvidenceDocumentsDocument, { skip: !filing });
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole("SUPER_ADMIN", "COMPANY_SECRETARY");
+  const [addingObligation, setAddingObligation] = useState(false);
   const toDecide = data?.conflictsToDecide.filter((c) => c.canDecide) ?? [];
   const giftsToDecide = data?.giftsToDecide.filter((g) => g.canDecide) ?? [];
   const filingsToConfirm = data?.filingsToConfirm.filter((o) => o.canConfirm) ?? [];
@@ -111,7 +120,8 @@ export default function CompliancePage() {
             <StatTile label="My training hours (YTD)" value={Number(s?.myTrainingHoursThisYear ?? 0).toFixed(1)} />
           </div>
 
-          <SectionCard id="obligations" title="Regulatory obligations" className="mt-6">
+          <SectionCard id="obligations" title="Regulatory obligations" className="mt-6"
+            action={isAdmin && <Button size="sm" variant="outline" onClick={() => setAddingObligation(true)}>Add obligation</Button>}>
             {data?.regulatoryObligations.length ? (
               <Table>
                 <TableHeader><TableRow><TableHead>Due</TableHead><TableHead>Obligation</TableHead><TableHead>Regulator</TableHead><TableHead>Entity</TableHead><TableHead>Owner</TableHead><TableHead>Status</TableHead><TableHead /></TableRow></TableHeader>
@@ -131,14 +141,24 @@ export default function CompliancePage() {
                       </TableCell>
                       <TableCell className="text-right">
                         {filing?.id === o.id ? (
-                          <form className="flex items-center justify-end gap-2" onSubmit={(e) => { e.preventDefault(); markSubmitted({ variables: { id: o.id, evidenceNote: filing.note } }); }}>
-                            <Input aria-label="Evidence reference" placeholder="Evidence, e.g. acknowledgement no." required className="h-8 w-56" value={filing.note} onChange={(e) => setFiling({ id: o.id, note: e.target.value })} />
+                          <form className="flex flex-wrap items-center justify-end gap-2" onSubmit={(e) => {
+                            e.preventDefault();
+                            markSubmitted({ variables: { id: o.id, evidenceNote: filing.note, evidenceDocumentId: filing.docId === NO_DOC ? null : filing.docId } });
+                          }}>
+                            <Input aria-label="Evidence reference" placeholder="Evidence, e.g. acknowledgement no." required className="h-8 w-56" value={filing.note} onChange={(e) => setFiling({ ...filing, note: e.target.value })} />
+                            <Select value={filing.docId} onValueChange={(v) => setFiling({ ...filing, docId: v })}>
+                              <SelectTrigger className="h-8 w-56" aria-label="Evidence document"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={NO_DOC}>{evidence.loading ? "Loading papers…" : "No document attached"}</SelectItem>
+                                {evidence.data?.documents.map((d) => <SelectItem key={d.id} value={d.id}>{d.title}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
                             <Button type="submit" size="sm" disabled={submitState.loading}>Save</Button>
                             <Button type="button" size="sm" variant="ghost" onClick={() => setFiling(null)}>Cancel</Button>
                           </form>
                         ) : (
                           <div className="flex justify-end gap-2">
-                            {o.canSubmit && o.status !== "SUBMITTED" && <Button size="sm" variant="outline" onClick={() => setFiling({ id: o.id, note: o.evidenceNote ?? "" })}>Mark submitted</Button>}
+                            {o.canSubmit && o.status !== "SUBMITTED" && <Button size="sm" variant="outline" onClick={() => setFiling({ id: o.id, note: o.evidenceNote ?? "", docId: NO_DOC })}>Mark submitted</Button>}
                             {o.canConfirm && <Button size="sm" disabled={confirmState.loading} onClick={() => confirmEvidence({ variables: { id: o.id } })}><Icon name="check" className="h-4 w-4" />Confirm evidence</Button>}
                           </div>
                         )}
@@ -148,8 +168,9 @@ export default function CompliancePage() {
                 </TableBody>
               </Table>
             ) : <EmptyState>No obligations recorded.</EmptyState>}
-            <ErrorNote error={submitState.error ?? confirmState.error} />
+            <ErrorNote error={submitState.error ?? confirmState.error ?? evidence.error} />
           </SectionCard>
+          {addingObligation && <NewObligationDialog onClose={() => setAddingObligation(false)} onDone={() => { setAddingObligation(false); refetch(); }} />}
 
           {(toDecide.length > 0 || giftsToDecide.length > 0 || filingsToConfirm.length > 0 || trainingToVerify.length > 0 || policiesToApprove.length > 0) && (
             <SectionCard id="decisions" title="Awaiting your decision" subtitle="You never decide your own declarations, gifts or filings" className="mt-6">
@@ -362,6 +383,8 @@ export default function CompliancePage() {
               </Table>
             ) : <EmptyState>No training recorded yet.</EmptyState>}
           </SectionCard>
+
+          <FitAndProperSection canEdit={isAdmin} />
 
           <SectionCard id="gifts" title="My gifts and hospitality" subtitle="Record anything given or received; the company secretary accepts or declines each entry" className="mt-6">
             <form onSubmit={saveGift} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">

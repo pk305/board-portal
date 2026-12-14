@@ -35,6 +35,13 @@ query ResolutionDetail($id: ID!) {
     meetingQuorumConfirmed
     canManage
     draftedByMe
+    needsApproval
+    pendingApproval {
+      id
+      actionTitle
+      makerName
+      submittedAt
+    }
     openBlockedReason
     closeBlockedReason
     withdrawBlockedReason
@@ -73,5 +80,33 @@ query ResolutionDetail($id: ID!) {
         fullName
       }
     }
+  }
+}
+
+# Form data for a new resolution: boards the user manages, their meetings and papers.
+query ResolutionFormBoards {
+  myBoards {
+    id
+    name
+    canManage
+  }
+}
+
+query ResolutionFormLinks($boardId: ID!) {
+  meetings(boardId: $boardId) {
+    id
+    title
+    startsAt
+    status
+    agenda {
+      id
+      number
+      title
+    }
+  }
+  documents(boardId: $boardId) {
+    id
+    title
+    docType
   }
 }

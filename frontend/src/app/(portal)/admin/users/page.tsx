@@ -242,7 +242,7 @@ export default function AdminUsersPage() {
             </form>
           </SectionCard>
 
-          <SectionCard title="Boards & committees">
+          <SectionCard title="Boards & committees" action={<a className="text-xs font-semibold underline" href="/admin/boards">Manage seats</a>}>
             <ul className="space-y-4 text-sm">
               {boards.data?.myBoards.map((b) => (
                 <li key={b.id}>

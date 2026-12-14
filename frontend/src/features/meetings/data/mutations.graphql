@@ -60,3 +60,27 @@ mutation SubmitMinutesForApproval($meetingId: ID!, $reason: String!) {
     status
   }
 }
+
+mutation ReorderAgenda($meetingId: ID!, $orderedIds: [ID!]!) {
+  reorderAgenda(meetingId: $meetingId, orderedIds: $orderedIds) {
+    id
+    order
+  }
+}
+
+mutation DeleteAgendaItem($id: ID!) {
+  deleteAgendaItem(id: $id)
+}
+
+mutation RecordAttendance($meetingId: ID!, $presentUserIds: [ID!]!) {
+  recordAttendance(meetingId: $meetingId, presentUserIds: $presentUserIds) {
+    id
+    quorumConfirmed
+  }
+}
+
+mutation CreateActionItem($data: ActionItemInput!) {
+  createActionItem(data: $data) {
+    id
+  }
+}
